@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { q, practiceTimeZone, defaultLocation } from '../../lib/server';
+import { q, practiceTimeZone, defaultLocation, myPermissions } from '../../lib/server';
 import { when, label } from '../../lib/format';
 import { addDaysTo, dayBounds, todayIn, validDate } from '../../lib/clinic';
 import { Page, Row, Empty, Status, Meta, Section, Tabs } from '../../components/ui';
@@ -31,6 +31,7 @@ export default async function SchedulePage({ searchParams }: { searchParams?: Pr
     appointmentTypes(where: { active: { equals: true } }, orderBy: { name: asc }, take: 200) { id name requestOnly durationMinutes }
   }`);
   const location = await defaultLocation(meta.locations, sp.location);
+  const perms = await myPermissions(['canBook'] as const);
   const view = sp.view === 'requested' ? 'requested' : 'day';
   const data = await q<{ appointments: Appt[]; requested: Appt[] }>(`
     query Day($from: DateTime!, $to: DateTime!, $loc: ID) {
@@ -89,6 +90,13 @@ export default async function SchedulePage({ searchParams }: { searchParams?: Pr
                           <span className="text-muted-foreground">{a.client?.displayName}</span>
                         </div>
                         <Meta>{a.appointmentType?.name} · {a.reservations.map(r => r.resource?.name).filter(Boolean).join(', ')}{a.channel === 'ai_voice' ? ' · AI' : ''}</Meta>
+                        {perms.canBook && ['booked', 'confirmed'].includes(a.status) ? (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {a.status === 'booked' ? <ActionButton className="h-7 px-2 text-xs" op="confirmAppointment" vars={{ appointmentId: a.id, expectedVersion: a.version }} paths={PATHS}>Confirm</ActionButton> : null}
+                            <ActionButton className="h-7 px-2 text-xs" op="cancelAppointment" vars={{ appointmentId: a.id, expectedVersion: a.version }} ask="Why is this appointment cancelled?" paths={PATHS}>Cancel</ActionButton>
+                            {date === todayIn(tz) ? <Link className="self-center text-xs underline" href="/dashboard/platform/today">Check in on Today</Link> : null}
+                          </div>
+                        ) : null}
                       </div>
                     ))}
                   </div>

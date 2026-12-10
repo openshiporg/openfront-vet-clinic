@@ -347,6 +347,15 @@ export async function moveWhiteboardEntry(_root: unknown, args: { entryId: strin
       if (current.appointmentId && args.to === 'in_exam') {
         await uow.tx.appointment.updateMany({ where: { id: current.appointmentId, status: 'checked_in' }, data: { status: 'in_progress', version: { increment: 1 } } })
       }
+      // The visit ends with the board: ready to go home is ready for checkout, and leaving the board completes the appointment.
+      // Without this an appointment stayed checked in for ever and the day sheet never showed a finished visit.
+      if (current.appointmentId && args.to === 'ready_for_discharge') {
+        await uow.tx.appointment.updateMany({ where: { id: current.appointmentId, status: { in: ['checked_in', 'in_progress'] } }, data: { status: 'ready_for_checkout', version: { increment: 1 } } })
+      }
+      if (current.appointmentId && args.to === 'discharged') {
+        await uow.tx.appointment.updateMany({ where: { id: current.appointmentId, status: { in: ['checked_in', 'in_progress', 'ready_for_checkout'] } }, data: { status: 'completed', version: { increment: 1 } } })
+        await uow.tx.appointmentPatient.updateMany({ where: { appointmentId: current.appointmentId, status: { in: ['checked_in', 'in_progress'] } }, data: { status: 'done', version: { increment: 1 } } })
+      }
       return { id: row.id, status: row.status }
     })
     return { replay: result.replay, ...result.value }
