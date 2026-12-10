@@ -13,16 +13,19 @@ export type PickedPerson = { id: string; firstName: string; lastName: string; cl
 const FIELDS = 'id name ref species { name } ownerships(where: { effectiveTo: null, role: { equals: "primary" } }, take: 1) { client { displayName } }'
 const clean = (find?: string | null) => (find ?? '').trim().slice(0, 80)
 
+const ACTIVE = { status: { equals: 'active' } }
+
 export async function pickPatients(find?: string | null): Promise<PickedPatient[]> {
   const text = clean(find)
-  const run = (where: string) => q<{ patients: PickedPatient[] }>(`query Pick($find: String!) { patients(where: ${where}, orderBy: { name: asc }, take: ${PICK}) { ${FIELDS} } }`, { find: text }).then(d => d.patients)
-  if (!text) return run('{ status: { equals: "active" }, name: { contains: $find } }')
-  const byPet = '{ name: { contains: $find, mode: insensitive } }, { ref: { equals: $find } }'
+  const run = (where: Record<string, unknown>) => q<{ patients: PickedPatient[] }>(`query Pick($where: PatientWhereInput!) { patients(where: $where, orderBy: { name: asc }, take: ${PICK}) { ${FIELDS} } }`, { where }).then(d => d.patients)
+  if (!text) return run(ACTIVE)
+  const byPet = [{ name: { contains: text, mode: 'insensitive' } }, { ref: { equals: text } }]
+  const byOwner = { ownerships: { some: { effectiveTo: null, client: { displayName: { contains: text, mode: 'insensitive' } } } } }
   try {
-    return await run(`{ status: { equals: "active" }, OR: [${byPet}, { ownerships: { some: { effectiveTo: null, client: { displayName: { contains: $find, mode: insensitive } } } } }] }`)
+    return await run({ ...ACTIVE, OR: [...byPet, byOwner] })
   } catch {
     // A role that cannot read client details (a groomer) searches by pet name or P-ref only.
-    return run(`{ status: { equals: "active" }, OR: [${byPet}] }`)
+    return run({ ...ACTIVE, OR: byPet })
   }
 }
 
@@ -32,11 +35,10 @@ export const petOption = (p: PickedPatient) => ({ value: p.id, label: `${p.name}
 /** The people who can sign for a household, found by the same search (their name, the household, or a pet's name). */
 export async function pickPeople(find?: string | null): Promise<PickedPerson[]> {
   const text = clean(find)
-  const where = text
-    ? '{ OR: [{ lastName: { contains: $find, mode: insensitive } }, { firstName: { contains: $find, mode: insensitive } }, { client: { displayName: { contains: $find, mode: insensitive } } }, { client: { ownerships: { some: { effectiveTo: null, patient: { name: { contains: $find, mode: insensitive } } } } } }] }'
-    : '{ lastName: { contains: $find } }'
+  const has = { contains: text, mode: 'insensitive' }
+  const where = text ? { OR: [{ lastName: has }, { firstName: has }, { client: { displayName: has } }, { client: { ownerships: { some: { effectiveTo: null, patient: { name: has } } } } }] } : {}
   try {
-    return (await q<{ clientPeople: PickedPerson[] }>(`query People($find: String!) { clientPeople(where: ${where}, orderBy: { lastName: asc }, take: ${PICK}) { id firstName lastName client { displayName } } }`, { find: text })).clientPeople
+    return (await q<{ clientPeople: PickedPerson[] }>(`query People($where: ClientPersonWhereInput!) { clientPeople(where: $where, orderBy: { lastName: asc }, take: ${PICK}) { id firstName lastName client { displayName } } }`, { where })).clientPeople
   } catch {
     return []
   }
