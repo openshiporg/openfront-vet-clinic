@@ -4,16 +4,17 @@ import { when, label } from '../../lib/format';
 import { addDaysTo, dayBounds, todayIn, validDate } from '../../lib/clinic';
 import { Page, Row, Empty, Status, Meta, Section, Tabs } from '../../components/ui';
 import { ActionButton } from '../../components/ActionButton';
+import { MoveAppointment } from './MoveAppointment';
 import { BookPanel } from './BookPanel';
 
 type Appt = {
   id: string; ref: string; startsAt: string; endsAt: string; status: string; channel: string; version: number; reason: string;
-  appointmentType: { name: string; colour: string } | null; provider: { id: string; displayName: string } | null;
+  appointmentType: { id: string; name: string; colour: string } | null; provider: { id: string; displayName: string } | null;
   client: { id: string; displayName: string } | null; patients: { patient: { id: string; name: string } | null }[];
   reservations: { resource: { name: string } | null }[];
 };
 
-const FIELDS = 'id ref startsAt endsAt status channel version reason appointmentType { name colour } provider { id displayName } client { id displayName } patients(take: 4) { patient { id name } } reservations(take: 4) { resource { name } }';
+const FIELDS = 'id ref startsAt endsAt status channel version reason appointmentType { id name colour } provider { id displayName } client { id displayName } patients(take: 4) { patient { id name } } reservations(take: 4) { resource { name } }';
 const PATHS = ['/dashboard/platform/schedule', '/dashboard/platform/today'];
 
 /**
@@ -94,6 +95,7 @@ export default async function SchedulePage({ searchParams }: { searchParams?: Pr
                           <div className="flex flex-wrap gap-2 pt-1">
                             {a.status === 'booked' ? <ActionButton className="h-7 px-2 text-xs" op="confirmAppointment" vars={{ appointmentId: a.id, expectedVersion: a.version }} paths={PATHS}>Confirm</ActionButton> : null}
                             <ActionButton className="h-7 px-2 text-xs" op="cancelAppointment" vars={{ appointmentId: a.id, expectedVersion: a.version }} ask="Why is this appointment cancelled?" paths={PATHS}>Cancel</ActionButton>
+                            {location && a.appointmentType?.id ? <MoveAppointment appointmentId={a.id} version={a.version} locationId={location.id} typeId={a.appointmentType.id} defaultDate={date} timeZone={tz} /> : null}
                             {date === todayIn(tz) ? <Link className="self-center text-xs underline" href="/dashboard/platform/today">Check in on Today</Link> : null}
                           </div>
                         ) : null}

@@ -20,6 +20,7 @@ const OPS: Record<string, Record<string, string>> = {
   acceptAppointmentRequest: { appointmentId: 'ID!', expectedVersion: 'Int!' },
   moveWhiteboardEntry: { entryId: 'ID!', to: 'String!', expectedVersion: 'Int!' },
   bookAppointment: { input: 'JSON!' },
+  rescheduleAppointment: { appointmentId: 'ID!', slotToken: 'String!', expectedVersion: 'Int!' },
   registerClient: { input: 'JSON!' },
   recordWeight: { patientId: 'ID!', value: 'String!', unit: 'String!', method: 'String', bodyConditionScore: 'Int' },
   // Phase 5: wellness plans, boarding, grooming, end of life.

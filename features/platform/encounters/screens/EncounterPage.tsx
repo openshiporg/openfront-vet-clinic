@@ -67,7 +67,7 @@ export default async function EncounterPage({ params }: { params: Promise<{ id: 
           <span className="font-mono text-sm">{e.ref}</span><Status value={e.status} />
           <Meta>{title(e.kind)} · {e.location?.name} · started {when(e.startedAt, tz)}{e.attendingDvm ? ` · attending ${e.attendingDvm.displayName}` : ''}</Meta>
         </div>
-        <Meta>{p.species?.name} · {p.breed?.name ?? 'breed not recorded'} · {label(p.sex)} {label(p.reproductiveStatus)} · {p.dateOfBirth ? `${ageText(p.dateOfBirth, today)} · born ${calendarDay(p.dateOfBirth)}` : 'age unknown'}{e.reason ? ` · ${e.reason}` : ''}</Meta>
+        <Meta>{p.species?.name} · {p.breed?.name ?? 'breed not recorded'} · {p.sex === 'unknown' && p.reproductiveStatus === 'unknown' ? 'sex not recorded' : `${label(p.sex)} ${label(p.reproductiveStatus)}`} · {p.dateOfBirth ? `${ageText(p.dateOfBirth, today)} · born ${calendarDay(p.dateOfBirth)}` : 'age unknown'}{e.reason ? ` · ${e.reason}` : ''}</Meta>
         {p.alerts.map(a => <p key={a.id} className={`rounded-md border px-3 py-2 text-sm ${a.severity === 'block' ? ALERT_TONE.critical : a.severity === 'warn' ? ALERT_TONE.warning : ALERT_TONE.info}`}><span className="font-medium">{title(a.kind)}</span> · {a.text}</p>)}
         {signed ? (
           <p className={`rounded-md border px-3 py-2 text-sm ${ALERT_TONE.info}`}>Signed by {e.signedBy?.displayName} on {when(e.signedAt, tz)}. The record is frozen; corrections are addenda below.</p>
