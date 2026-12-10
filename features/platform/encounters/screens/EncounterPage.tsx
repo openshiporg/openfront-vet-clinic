@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { q, practiceTimeZone, corrections } from '../../lib/server';
-import { when, label, title, options, weight, quantity, calendarDay } from '../../lib/format';
+import { q, practiceTimeZone, corrections, myPermissions } from '../../lib/server';
+import { when, label, title, options, weight, quantity, calendarDay, money } from '../../lib/format';
 import { ALERT_TONE, ageText, todayIn } from '../../lib/clinic';
 import { DOSE_WARNING, EXAM_SYSTEMS, FREQUENCIES, ORDER_KINDS, ROUTES, SECTION_KINDS, SECTION_TITLE, asaText } from '../../lib/clinical';
 import { Page, Row, Empty, Status, Meta, Section, Stat } from '../../components/ui';
@@ -51,6 +51,11 @@ export default async function EncounterPage({ params }: { params: Promise<{ id: 
   const bySection = new Map(e.sections.map(s => [`${s.kind}:${s.ordinal}`, s]));
   const missing = e.completeness?.missing ?? [];
   const scribeOn = data.practiceSettings?.features?.scribe === true;
+  const perms = await myPermissions(['canTakePayments', 'canManagePayments'] as const);
+  // The visit's charges, for people who can read them; the button is shown only to those the command accepts.
+  const charges = await q<{ chargeLines: { id: string; description: string; extendedMinor: string; taxMinor: string; invoice: { ref: string | null; status: string } | null }[] }>(
+    `query C($id: ID!) { chargeLines(where: { encounter: { id: { equals: $id } }, reversedAt: { equals: null } }, orderBy: { capturedAt: asc }, take: 100) { id description extendedMinor taxMinor invoice { ref status } } }`, { id: e.id },
+  ).then(d => d.chargeLines, () => null);
   const fix = await corrections([
     { type: 'Administration', ids: e.orders.flatMap(o => o.administrations.filter(a => a.reverses).map(a => a.id)) },
     { type: 'VaccineAdministration', ids: data.vaccineAdministrations.filter(v => v.reverses).map(v => v.id) },
@@ -299,6 +304,21 @@ export default async function EncounterPage({ params }: { params: Promise<{ id: 
                 { name: 'staffAcknowledged', label: 'Team informed', width: 'lg', options: [{ value: 'no', label: 'Not yet' }, { value: 'yes', label: 'Everyone in the room knows' }] },
               ]} />
           ) : null}
+        </Section>
+      ) : null}
+
+      {e.status !== 'voided' && (charges?.length || perms.canTakePayments || perms.canManagePayments) ? (
+        <Section title="Charges for this visit" aside={<Link className="text-xs underline" href="/dashboard/platform/billing">Checkout</Link>}>
+          {charges?.length ? charges.map(c => (
+            <Row key={c.id}>
+              <span>{c.description}</span>
+              <Meta>{money(c.extendedMinor)}{BigInt(c.taxMinor) > 0n ? ` + ${money(c.taxMinor)} tax` : ''} · {c.invoice ? (c.invoice.status === 'draft' ? 'on a draft invoice' : c.invoice.ref) : 'not invoiced yet'}</Meta>
+            </Row>
+          )) : <Empty>Nothing charged yet.</Empty>}
+          {perms.canTakePayments || perms.canManagePayments ? (
+            <CommandForm op="captureVisitCharges" build="billing" submit="Add this visit’s charges" fixed={{ encounterId: e.id }} paths={[path, '/dashboard/platform/billing']} fields={[]} />
+          ) : null}
+          <Meta>Adds the exam, doses given, vaccines and medicines dispensed, once each. The front desk invoices them at checkout.</Meta>
         </Section>
       ) : null}
 

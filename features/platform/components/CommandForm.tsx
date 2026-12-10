@@ -106,6 +106,10 @@ function summaryOf(data: unknown): string {
   const d = data as Record<string, unknown> | null;
   if (!d || typeof d !== 'object') return 'Done.';
   if (d.duplicate === true) return 'Already recorded a few minutes ago; kept the one reading.';
+  if (typeof d.made === 'number') {
+    const unpriced = Number(d.unpriced ?? 0);
+    return `${d.made === 0 ? 'Nothing new to charge' : `${d.made} ${d.made === 1 ? 'charge' : 'charges'} added`}${unpriced ? `; ${unpriced} with no price on the fee schedule` : ''}.`;
+  }
   if (typeof d.ref === 'string') return `${d.ref} · ${label(String(d.status ?? 'done'))}`;
   if (typeof d.reference === 'string') return `${d.reference} · ${label(String(d.status ?? 'done'))}`;
   if (typeof d.status === 'string') return d.status === 'pending' ? 'Sent for approval.' : `Done · ${label(d.status)}.`;

@@ -14,6 +14,26 @@ type PatientPick = { id: string; name: string; ownerships: { client: { displayNa
 /** Many animals share a name, so the owner is part of the label. */
 const pet = (p: PatientPick) => ({ value: p.id, label: `${p.name} · ${p.ownerships[0]?.client?.displayName ?? 'no owner on file'}` });
 const PATH = '/dashboard/platform/billing';
+const PICK = 300;
+/** The patients a billing form offers: the first few hundred by name, or the ones a search finds (pet name, P-ref or owner name). */
+const patientPick = (find: string) => {
+  // $find is always declared by the query, so with no search the name filter (contains "") keeps every patient.
+  const where = find ? '{ status: { equals: "active" }, OR: [{ name: { contains: $find, mode: insensitive } }, { ref: { equals: $find } }, { ownerships: { some: { effectiveTo: null, client: { displayName: { contains: $find, mode: insensitive } } } } }] }' : '{ status: { equals: "active" }, name: { contains: $find } }';
+  return `patients(where: ${where}, orderBy: { name: asc }, take: ${PICK}) { id name ownerships(where: { effectiveTo: null, role: { equals: "primary" } }, take: 1) { client { displayName } } }`;
+};
+/** The search above a patient picker. Without it a practice with more patients than the picker holds could not bill the rest. */
+function FindPatient({ view, find, shown }: { view: string; find: string; shown: number }) {
+  return (
+    <form className="mb-3 flex w-full min-w-0 flex-wrap items-end gap-2" action={PATH}>
+      {view !== 'invoices' ? <input type="hidden" name="view" value={view} /> : null}
+      <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Find a patient
+        <input name="pet" defaultValue={find} placeholder="Pet name, P-ref or owner" className="h-11 min-w-0 rounded-md border bg-background px-2 text-sm text-foreground sm:h-8 sm:w-64" />
+      </label>
+      <button className="h-11 shrink-0 rounded-md border px-3 text-sm sm:h-8">Search</button>
+      <span className="pb-1 text-xs text-muted-foreground">{find ? (shown ? `${shown} ${shown === 1 ? 'patient matches' : 'patients match'} “${find}”` : `No active patient matches “${find}”`) : shown >= PICK ? `The lists below hold the first ${PICK} patients by name. Search to find anyone else.` : ''}</span>
+    </form>
+  );
+}
 const TAX: Opt[] = [
   { value: 'professional_service', label: 'Service, not taxed' }, { value: 'merchandise', label: 'Merchandise' }, { value: 'rx_animal_drug', label: 'Prescription medicine' },
   { value: 'vaccine_administered', label: 'Vaccine given in clinic' }, { value: 'diet', label: 'Diet' },
@@ -24,10 +44,11 @@ const METHODS: Opt[] = [
 ];
 
 /** Estimates, treatment plans, invoices, payments, receivables, fee schedule and insurance claims (BUILD-PLAN P4). */
-export default async function BillingPage({ searchParams }: { searchParams?: Promise<{ view?: string }> }) {
+export default async function BillingPage({ searchParams }: { searchParams?: Promise<{ view?: string; pet?: string }> }) {
   const sp = (await searchParams) ?? {};
   const views = ['invoices', 'estimates', 'plans', 'payments', 'receivables', 'fees', 'claims'] as const;
   const view = (views as readonly string[]).includes(sp.view ?? '') ? (sp.view as (typeof views)[number]) : 'invoices';
+  const find = (sp.pet ?? '').trim().slice(0, 60);
   const base = await q<{ unpaid: number; waiting: number; claimsOpen: number; refundsWaiting: number }>(`{
     unpaid: invoicesCount(where: { status: { in: ["posted", "partially_paid"] } })
     waiting: estimateVersionsCount(where: { status: { equals: "presented" } })
@@ -48,26 +69,26 @@ export default async function BillingPage({ searchParams }: { searchParams?: Pro
         ]}
         active={view}
       />
-      {view === 'invoices' ? await Invoices() : null}
-      {view === 'estimates' ? await Estimates() : null}
+      {view === 'invoices' ? await Invoices(find) : null}
+      {view === 'estimates' ? await Estimates(find) : null}
       {view === 'plans' ? await Plans() : null}
       {view === 'payments' ? await Payments() : null}
       {view === 'receivables' ? await Receivables() : null}
       {view === 'fees' ? await Fees() : null}
-      {view === 'claims' ? await Claims() : null}
+      {view === 'claims' ? await Claims(find) : null}
     </Page>
   );
 }
 
 type Inv = { id: string; ref: string; status: string; version: number; totalMinor: string; balanceMinor: string; currencyCode: string; postedOn: string | null; client: { id: string; displayName: string } | null; lines: { id: string; description: string; qty: string; extendedMinor: string; discountMinor: string; taxMinor: string; reversedAt: string | null }[] };
 
-async function Invoices() {
-  const d = await q<{ invoices: Inv[]; chargeLines: { id: string; description: string; extendedMinor: string; taxMinor: string; client: { id: string; displayName: string } | null; patient: { name: string } | null }[]; patients: PatientPick[]; feeItems: { id: string; name: string; priceMinor: string }[] }>(`{
+async function Invoices(find: string) {
+  const d = await q<{ invoices: Inv[]; chargeLines: { id: string; description: string; extendedMinor: string; taxMinor: string; client: { id: string; displayName: string } | null; patient: { name: string } | null }[]; patients: PatientPick[]; feeItems: { id: string; name: string; priceMinor: string }[] }>(`query B($find: String!) {
     invoices(orderBy: { createdAt: desc }, take: 25) { id ref status version totalMinor balanceMinor currencyCode postedOn client { id displayName } lines(where: { reversedAt: { equals: null } }, orderBy: { capturedAt: asc }, take: 30) { id description qty extendedMinor discountMinor taxMinor reversedAt } }
     chargeLines(where: { invoice: null, reversedAt: { equals: null } }, orderBy: { capturedAt: asc }, take: 100) { id description extendedMinor taxMinor client { id displayName } patient { name } }
-    patients(where: { status: { equals: "active" } }, orderBy: { name: asc }, take: 300) { id name ownerships(where: { effectiveTo: null, role: { equals: "primary" } }, take: 1) { client { displayName } } }
+    ${patientPick(find)}
     feeItems(where: { active: { equals: true }, version: { status: { equals: "published" } } }, orderBy: { name: asc }, take: 300) { id name priceMinor }
-  }`);
+  }`, { find });
   const perms = await myPermissions(['canTakePayments', 'canManagePayments'] as const);
   const takes = perms.canTakePayments || perms.canManagePayments;
   const publishableKey = cardPublishableKey();
@@ -93,6 +114,7 @@ async function Invoices() {
         )) : <Empty>Everything captured has been invoiced.</Empty>}
       </Section>
       <Section title="Add a charge">
+        <FindPatient view="invoices" find={find} shown={d.patients.length} />
         <CommandForm op="addFeeCharge" build="billing" submit="Add charge" paths={[PATH]} fields={[
           { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...d.patients.map(pet)] },
           { name: 'feeItemId', label: 'Service or item', options: [{ value: '', label: 'Choose from the fee schedule' }, ...d.feeItems.map(f => ({ value: f.id, label: `${f.name} · ${money(f.priceMinor)}` }))] },
@@ -144,14 +166,14 @@ async function Invoices() {
   );
 }
 
-async function Estimates() {
-  const d = await q<{ estimates: { id: string; ref: string; title: string; status: string; elective: boolean; patient: { name: string } | null; client: { id: string; displayName: string } | null; versions: { id: string; versionNo: number; status: string; version: number; quoteHash: string; validUntil: string | null; options: { id: string; label: string; lowTotalMinor: string; highTotalMinor: string; recommended: boolean; currencyCode: string; lines: { id: string; description: string; qtyLow: string; qtyHigh: string; lowMinor: string; highMinor: string }[] }[] }[] }[]; patients: PatientPick[]; locations: { id: string; name: string }[]; feeItems: { id: string; name: string; priceMinor: string }[]; people: { id: string; firstName: string; lastName: string; client: { id: string } | null }[] }>(`{
+async function Estimates(find: string) {
+  const d = await q<{ estimates: { id: string; ref: string; title: string; status: string; elective: boolean; patient: { name: string } | null; client: { id: string; displayName: string } | null; versions: { id: string; versionNo: number; status: string; version: number; quoteHash: string; validUntil: string | null; options: { id: string; label: string; lowTotalMinor: string; highTotalMinor: string; recommended: boolean; currencyCode: string; lines: { id: string; description: string; qtyLow: string; qtyHigh: string; lowMinor: string; highMinor: string }[] }[] }[] }[]; patients: PatientPick[]; locations: { id: string; name: string }[]; feeItems: { id: string; name: string; priceMinor: string }[]; people: { id: string; firstName: string; lastName: string; client: { id: string } | null }[] }>(`query B($find: String!) {
     estimates(orderBy: { createdAt: desc }, take: 20) { id ref title status elective patient { name } client { id displayName } versions(orderBy: { versionNo: desc }, take: 1) { id versionNo status version quoteHash validUntil options(orderBy: { createdAt: asc }, take: 4) { id label lowTotalMinor highTotalMinor recommended currencyCode lines(orderBy: { sortOrder: asc }, take: 20) { id description qtyLow qtyHigh lowMinor highMinor } } } }
-    patients(where: { status: { equals: "active" } }, orderBy: { name: asc }, take: 300) { id name ownerships(where: { effectiveTo: null, role: { equals: "primary" } }, take: 1) { client { displayName } } }
+    ${patientPick(find)}
     locations(orderBy: { name: asc }, take: 10) { id name }
     feeItems(where: { active: { equals: true }, version: { status: { equals: "published" } } }, orderBy: { name: asc }, take: 300) { id name priceMinor }
     people: clientPeople(where: { canApproveTreatment: { equals: true } }, take: 300) { id firstName lastName client { id } }
-  }`);
+  }`, { find });
   const fee: Opt[] = [{ value: '', label: 'None' }, ...d.feeItems.map(f => ({ value: f.id, label: `${f.name} · ${money(f.priceMinor)}` }))];
   return (
     <>
@@ -186,6 +208,7 @@ async function Estimates() {
         }) : <Empty>No estimates yet.</Empty>}
       </Section>
       <Section title="New estimate">
+        <FindPatient view="estimates" find={find} shown={d.patients.length} />
         <CommandForm op="startEstimate" build="estimate" submit="Create estimate" paths={[PATH]} fields={[
           { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...d.patients.map(pet)] },
           { name: 'locationId', label: 'Location', options: d.locations.map(l => ({ value: l.id, label: l.name })) },
@@ -343,16 +366,16 @@ async function Fees() {
   );
 }
 
-async function Claims() {
-  const d = await q<{ insuranceClaimPackets: { id: string; ref: string; status: string; version: number; submitter: string; approvedMinor: string | null; statusNote: string; patient: { name: string } | null; invoice: { ref: string } | null; policy: { policyNumber: string; insurer: { name: string } | null } | null; documents: { title: string }[] }[]; invoices: { id: string; ref: string; patient: null; client: { displayName: string } | null; encounter: { patient: { id: string } | null } | null }[]; petInsurancePolicies: { id: string; policyNumber: string; insurer: { name: string } | null; patient: { name: string } | null }[]; recordsReleases: { id: string; recipient: string; at: string }[]; thirdPartyPayers: { id: string; name: string }[]; patients: PatientPick[]; payerAuthorizations: { id: string; ref: string; status: string; version: number; requestedMinor: string; authorisedMinor: string | null; invoice: { ref: string } | null }[] }>(`{
+async function Claims(find: string) {
+  const d = await q<{ insuranceClaimPackets: { id: string; ref: string; status: string; version: number; submitter: string; approvedMinor: string | null; statusNote: string; patient: { name: string } | null; invoice: { ref: string } | null; policy: { policyNumber: string; insurer: { name: string } | null } | null; documents: { title: string }[] }[]; invoices: { id: string; ref: string; patient: null; client: { displayName: string } | null; encounter: { patient: { id: string } | null } | null }[]; petInsurancePolicies: { id: string; policyNumber: string; insurer: { name: string } | null; patient: { name: string } | null }[]; recordsReleases: { id: string; recipient: string; at: string }[]; thirdPartyPayers: { id: string; name: string }[]; patients: PatientPick[]; payerAuthorizations: { id: string; ref: string; status: string; version: number; requestedMinor: string; authorisedMinor: string | null; invoice: { ref: string } | null }[] }>(`query B($find: String!) {
     insuranceClaimPackets(orderBy: { createdAt: desc }, take: 30) { id ref status version submitter approvedMinor statusNote patient { name } invoice { ref } policy { policyNumber insurer { name } } documents }
     invoices(where: { status: { in: ["posted", "partially_paid", "paid"] } }, orderBy: { createdAt: desc }, take: 60) { id ref client { displayName } encounter { patient { id } } }
     petInsurancePolicies(orderBy: { createdAt: desc }, take: 100) { id policyNumber insurer { name } patient { name } }
     recordsReleases(orderBy: { at: desc }, take: 40) { id recipient at }
     thirdPartyPayers(where: { kind: { equals: "insurer" } }, orderBy: { name: asc }, take: 100) { id name }
-    patients(where: { status: { equals: "active" } }, orderBy: { name: asc }, take: 300) { id name ownerships(where: { effectiveTo: null, role: { equals: "primary" } }, take: 1) { client { displayName } } }
+    ${patientPick(find)}
     payerAuthorizations(orderBy: { createdAt: desc }, take: 20) { id ref status version requestedMinor authorisedMinor invoice { ref } }
-  }`);
+  }`, { find });
   const NEXT: Record<string, { to: string; text: string }[]> = {
     draft: [{ to: 'ready', text: 'Mark ready' }], ready: [{ to: 'submitted', text: 'Mark as submitted' }],
     submitted: [{ to: 'under_review', text: 'Under review' }, { to: 'approved', text: 'Approved' }, { to: 'denied', text: 'Denied' }],
@@ -378,6 +401,7 @@ async function Claims() {
         )) : <Empty>No claims yet.</Empty>}
       </Section>
       <Section title="Pet insurance on file">
+        <FindPatient view="claims" find={find} shown={d.patients.length} />
         {d.petInsurancePolicies.length ? d.petInsurancePolicies.map(p => <Row key={p.id}><div className="min-w-0 flex-1"><span className="font-medium">{p.patient?.name}</span><Meta>{p.insurer?.name} · policy {p.policyNumber}</Meta></div></Row>) : <Empty>No pet insurance policies on file yet.</Empty>}
         <CommandForm className="mt-3" op="addInsurancePolicy" build="billing" submit="Add policy" paths={[PATH]} fields={[
           { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...d.patients.map(pet)] },

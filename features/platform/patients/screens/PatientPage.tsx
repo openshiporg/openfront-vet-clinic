@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { q, practiceTimeZone } from '../../lib/server';
+import { q, practiceTimeZone, defaultLocation, myPermissions } from '../../lib/server';
 import { when, label, title, options, weight, calendarDay } from '../../lib/format';
 import { ALERT_TONE, ageText, todayIn } from '../../lib/clinic';
+import { ENCOUNTER_KINDS } from '../../lib/clinical';
 import { Page, Row, Empty, Status, Meta, Section, Stat, LoadError } from '../../components/ui';
 import { CommandForm } from '../../components/CommandForm';
 
@@ -33,7 +34,7 @@ const SEVERITY_TONE: Record<string, string> = { block: ALERT_TONE.critical, warn
 export default async function PatientPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const [res, tz] = await Promise.all([
-    q<Extra & { patient: P | null; appointments: { id: string; ref: string; startsAt: string; status: string; appointmentType: { name: string } | null }[] }>(`
+    q<Extra & { patient: P | null; appointments: { id: string; ref: string; startsAt: string; status: string; appointmentType: { name: string } | null }[]; locations: { id: string; name: string; kind: string | null }[]; staffMembers: { id: string; displayName: string }[] }>(`
       query P($id: ID!) {
         patient(where: { id: $id }) {
           id ref name kind status sex reproductiveStatus dateOfBirth dobEstimated colourMarkings deceasedAt codeStatus groupSize version
@@ -49,6 +50,8 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
         problems(where: { patient: { id: { equals: $id } }, status: { equals: "active" } }, take: 100) { id term status chronic }
         patientReminders(where: { patient: { id: { equals: $id } }, status: { in: ["scheduled", "due", "overdue"] } }, orderBy: { dueOn: asc }, take: 10) { id dueOn status type { name } }
         appointments(where: { patients: { some: { patient: { id: { equals: $id } } } } }, orderBy: { startsAt: desc }, take: 12) { id ref startsAt status appointmentType { name } }
+        locations(where: { active: { equals: true } }, orderBy: { code: asc }, take: 50) { id name kind }
+        staffMembers(where: { active: { equals: true }, kind: { equals: "dvm" } }, orderBy: { displayName: asc }, take: 100) { id displayName }
       }`, { id }).then(d => ({ ok: true as const, d }), (error: unknown) => ({ ok: false as const, error })),
     practiceTimeZone(),
   ]);
@@ -57,6 +60,9 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
   const data = res.d;
   const p = data.patient;
   if (!p) notFound();
+  const [perms, location] = await Promise.all([myPermissions(['canWriteRecord'] as const), defaultLocation(data.locations)]);
+  // A visit record can be tied to an appointment that is still open, so the visit, its record and its bill stay together.
+  const linkable = data.appointments.filter(a => ['booked', 'confirmed', 'checked_in', 'in_progress', 'ready_for_checkout'].includes(a.status));
   const today = todayIn(tz);
   const now = new Date().toISOString();
   const vcpr = p.vcprs.find(v => v.status === 'active' && v.expiresAt > now);
@@ -100,6 +106,16 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
             <Status value={e.status} />
           </Row>
         )) : <Empty>No visit records yet.</Empty>}
+        {perms.canWriteRecord && p.status === 'active' && location ? (
+          <CommandForm op="openEncounter" build="openEncounter" submit="Start visit record" fixed={{ patientId: p.id }} paths={[`/dashboard/platform/patients/${p.id}`, '/dashboard/platform/encounters']}
+            fields={[
+              { name: 'kind', label: 'Visit', options: ENCOUNTER_KINDS.map(k => ({ value: k, label: title(k) })), defaultValue: ENCOUNTER_KINDS[0] },
+              { name: 'appointmentId', label: 'Appointment', defaultValue: linkable.length === 1 ? linkable[0].id : '', options: [{ value: '', label: 'No appointment (walk-in)' }, ...linkable.map(a => ({ value: a.id, label: `${a.ref} · ${when(a.startsAt, tz)} · ${a.appointmentType?.name ?? 'visit'}` }))] },
+              { name: 'locationId', label: 'Location', defaultValue: location.id, options: data.locations.map(l => ({ value: l.id, label: l.name })) },
+              { name: 'attendingDvmId', label: 'Attending vet', defaultValue: '', options: [{ value: '', label: linkable.length ? 'The appointment’s vet, or me' : 'Me, if I am a vet' }, ...data.staffMembers.map(s => ({ value: s.id, label: s.displayName }))] },
+              { name: 'reason', label: 'Reason', width: 'lg', placeholder: 'Annual exam and vaccines' },
+            ]} />
+        ) : null}
       </Section>
       {data.patientReminders.length ? (
         <Section title="Reminders due">

@@ -1,8 +1,6 @@
-import { q, practiceTimeZone, defaultLocation } from '../../lib/server';
+import { q, practiceTimeZone } from '../../lib/server';
 import { when, title, label } from '../../lib/format';
-import { ENCOUNTER_KINDS } from '../../lib/clinical';
 import { Page, Row, Empty, Status, Meta, Section, Tabs } from '../../components/ui';
-import { CommandForm } from '../../components/CommandForm';
 import { ActionButton } from '../../components/ActionButton';
 
 type E = { id: string; ref: string; kind: string; status: string; reason: string; startedAt: string; signedAt: string | null; patient: { id: string; name: string; species: { name: string } | null } | null; attendingDvm: { displayName: string } | null; location: { name: string } | null };
@@ -22,18 +20,14 @@ export default async function EncountersPage({ searchParams }: { searchParams?: 
   const sp = (await searchParams) ?? {};
   const view = (sp.view && sp.view in VIEWS ? sp.view : 'open') as keyof typeof VIEWS;
   const [data, tz] = await Promise.all([
-    q<{ encounters: E[]; open: number; unsigned: number; locations: { id: string; name: string; kind: string | null }[]; patients: { id: string; name: string; ref: string }[]; staffMembers: { id: string; displayName: string }[] }>(`
+    q<{ encounters: E[]; open: number; unsigned: number }>(`
       query L($where: EncounterWhereInput!) {
         encounters(where: $where, orderBy: { startedAt: desc }, take: 100) { id ref kind status reason startedAt signedAt patient { id name species { name } } attendingDvm { displayName } location { name } }
         open: encountersCount(where: { status: { in: ["open", "in_progress"] } })
         unsigned: encountersCount(where: { status: { equals: "pending_signature" } })
-        locations(where: { active: { equals: true } }, orderBy: { code: asc }) { id name kind }
-        patients(where: { status: { equals: "active" } }, orderBy: { name: asc }, take: 400) { id name ref }
-        staffMembers(where: { active: { equals: true }, kind: { equals: "dvm" } }, orderBy: { displayName: asc }) { id displayName }
       }`, { where: VIEWS[view].where }),
     practiceTimeZone(),
   ]);
-  const location = await defaultLocation(data.locations, sp.location);
   const items = (Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map(k => ({ key: k, label: VIEWS[k].label, href: `/dashboard/platform/encounters?view=${k}`, count: k === 'open' ? data.open : k === 'unsigned' ? data.unsigned : undefined }));
   return (
     <Page title="Encounters">
@@ -50,17 +44,15 @@ export default async function EncountersPage({ searchParams }: { searchParams?: 
           </Row>
         )) : <Empty>No {label(VIEWS[view].label)} records.</Empty>}
       </Section>
-      {location ? (
-        <Section title="Start a visit record">
-          <CommandForm op="openEncounter" build="openEncounter" submit="Open record" fixed={{ locationId: location.id }} paths={['/dashboard/platform/encounters']}
-            fields={[
-              { name: 'patientId', label: 'Patient', width: 'lg', options: data.patients.map(p => ({ value: p.id, label: `${p.name} · ${p.ref}` })) },
-              { name: 'kind', label: 'Visit', options: ENCOUNTER_KINDS.map(k => ({ value: k, label: title(k) })) },
-              { name: 'attendingDvmId', label: 'Attending vet', options: data.staffMembers.map(s => ({ value: s.id, label: s.displayName })) },
-              { name: 'reason', label: 'Reason', width: 'lg', placeholder: 'Annual exam and vaccines' },
-            ]} />
-        </Section>
-      ) : null}
+      <Section title="Start a visit record">
+        <form className="flex w-full min-w-0 flex-wrap items-end gap-2" action="/dashboard/platform/patients">
+          <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Find the patient
+            <input name="q" placeholder="Name, P-ref or microchip" className="h-11 min-w-0 rounded-md border bg-background px-2 text-sm text-foreground sm:h-8 sm:w-64" />
+          </label>
+          <button className="h-11 shrink-0 rounded-md border px-3 text-sm sm:h-8">Search</button>
+        </form>
+        <Meta>Open the patient’s chart and press Start visit record. The record is tied to their appointment.</Meta>
+      </Section>
     </Page>
   );
 }
