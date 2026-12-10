@@ -5,6 +5,7 @@ import { PayLinkButton } from '../../components/PayLinkButton';
 import { todayIn, dayBounds, addDaysTo, validDate } from '../../lib/clinic';
 import { calendarDay, money, label } from '../../lib/format';
 import { Page, Row, Empty, Status, Meta, Section, Tabs, Stat } from '../../components/ui';
+import { FindPatient } from '../../components/FindPatient';
 import { CommandForm } from '../../components/CommandForm';
 import { ActionButton } from '../../components/ActionButton';
 import { ageBucket, AGE_BUCKETS, AGE_LABEL } from '../../lib/ageing';
@@ -21,19 +22,6 @@ const patientPick = (find: string) => {
   const where = find ? '{ status: { equals: "active" }, OR: [{ name: { contains: $find, mode: insensitive } }, { ref: { equals: $find } }, { ownerships: { some: { effectiveTo: null, client: { displayName: { contains: $find, mode: insensitive } } } } }] }' : '{ status: { equals: "active" }, name: { contains: $find } }';
   return `patients(where: ${where}, orderBy: { name: asc }, take: ${PICK}) { id name ownerships(where: { effectiveTo: null, role: { equals: "primary" } }, take: 1) { client { displayName } } }`;
 };
-/** The search above a patient picker. Without it a practice with more patients than the picker holds could not bill the rest. */
-function FindPatient({ view, find, shown }: { view: string; find: string; shown: number }) {
-  return (
-    <form className="mb-3 flex w-full min-w-0 flex-wrap items-end gap-2" action={PATH}>
-      {view !== 'invoices' ? <input type="hidden" name="view" value={view} /> : null}
-      <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Find a patient
-        <input name="pet" defaultValue={find} placeholder="Pet name, P-ref or owner" className="h-11 min-w-0 rounded-md border bg-background px-2 text-sm text-foreground sm:h-8 sm:w-64" />
-      </label>
-      <button className="h-11 shrink-0 rounded-md border px-3 text-sm sm:h-8">Search</button>
-      <span className="pb-1 text-xs text-muted-foreground">{find ? (shown ? `${shown} ${shown === 1 ? 'patient matches' : 'patients match'} “${find}”` : `No active patient matches “${find}”`) : shown >= PICK ? `The lists below hold the first ${PICK} patients by name. Search to find anyone else.` : ''}</span>
-    </form>
-  );
-}
 const TAX: Opt[] = [
   { value: 'professional_service', label: 'Service, not taxed' }, { value: 'merchandise', label: 'Merchandise' }, { value: 'rx_animal_drug', label: 'Prescription medicine' },
   { value: 'vaccine_administered', label: 'Vaccine given in clinic' }, { value: 'diet', label: 'Diet' },
@@ -114,7 +102,7 @@ async function Invoices(find: string) {
         )) : <Empty>Everything captured has been invoiced.</Empty>}
       </Section>
       <Section title="Add a charge">
-        <FindPatient view="invoices" find={find} shown={d.patients.length} />
+        <FindPatient path={PATH} find={find} shown={d.patients.length} />
         <CommandForm op="addFeeCharge" build="billing" submit="Add charge" paths={[PATH]} fields={[
           { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...d.patients.map(pet)] },
           { name: 'feeItemId', label: 'Service or item', options: [{ value: '', label: 'Choose from the fee schedule' }, ...d.feeItems.map(f => ({ value: f.id, label: `${f.name} · ${money(f.priceMinor)}` }))] },
@@ -208,7 +196,7 @@ async function Estimates(find: string) {
         }) : <Empty>No estimates yet.</Empty>}
       </Section>
       <Section title="New estimate">
-        <FindPatient view="estimates" find={find} shown={d.patients.length} />
+        <FindPatient path={PATH} keep={{ view: 'estimates' }} find={find} shown={d.patients.length} />
         <CommandForm op="startEstimate" build="estimate" submit="Create estimate" paths={[PATH]} fields={[
           { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...d.patients.map(pet)] },
           { name: 'locationId', label: 'Location', options: d.locations.map(l => ({ value: l.id, label: l.name })) },
@@ -436,7 +424,7 @@ async function Claims(find: string) {
         )) : <Empty>No claims yet.</Empty>}
       </Section>
       <Section title="Pet insurance on file">
-        <FindPatient view="claims" find={find} shown={d.patients.length} />
+        <FindPatient path={PATH} keep={{ view: 'claims' }} find={find} shown={d.patients.length} />
         {d.petInsurancePolicies.length ? d.petInsurancePolicies.map(p => <Row key={p.id}><div className="min-w-0 flex-1"><span className="font-medium">{p.patient?.name}</span><Meta>{p.insurer?.name} · policy {p.policyNumber}</Meta></div></Row>) : <Empty>No pet insurance policies on file yet.</Empty>}
         <CommandForm className="mt-3" op="addInsurancePolicy" build="billing" submit="Add policy" paths={[PATH]} fields={[
           { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...d.patients.map(pet)] },

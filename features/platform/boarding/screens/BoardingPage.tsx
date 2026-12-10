@@ -1,3 +1,5 @@
+import { pickPatients, petOption } from '../../lib/patientPick';
+import { FindPatient } from '../../components/FindPatient';
 import { q, practiceTimeZone } from '../../lib/server';
 import { todayIn } from '../../lib/clinic';
 import { calendarDay, money, when, label } from '../../lib/format';
@@ -6,12 +8,10 @@ import { CommandForm } from '../../components/CommandForm';
 import { ActionButton } from '../../components/ActionButton';
 
 const PATH = '/dashboard/platform/boarding';
-type Pet = { id: string; name: string; ownerships: { client: { displayName: string } | null }[] };
-const pet = (p: Pet) => ({ value: p.id, label: `${p.name} · ${p.ownerships[0]?.client?.displayName ?? 'no owner on file'}` });
 const CARE = [{ value: 'fed', label: 'Fed' }, { value: 'walked', label: 'Walked' }, { value: 'medicated', label: 'Medicated' }, { value: 'played', label: 'Played with' }, { value: 'cleaned', label: 'Cleaned' }, { value: 'observation', label: 'Observation' }];
 
 /** Boarding: reservations that hold nights, check-in with a run card, daily care, check-out charges. */
-export default async function BoardingPage({ searchParams }: { searchParams?: Promise<{ view?: string }> }) {
+export default async function BoardingPage({ searchParams }: { searchParams?: Promise<{ view?: string; pet?: string }> }) {
   const sp = (await searchParams) ?? {};
   const views = ['reservations', 'house', 'runs'] as const;
   const view = (views as readonly string[]).includes(sp.view ?? '') ? (sp.view as (typeof views)[number]) : 'reservations';
@@ -29,25 +29,26 @@ export default async function BoardingPage({ searchParams }: { searchParams?: Pr
         ]}
         active={view}
       />
-      {view === 'reservations' ? await Reservations() : null}
+      {view === 'reservations' ? await Reservations((sp.pet ?? '').trim()) : null}
       {view === 'house' ? await House() : null}
       {view === 'runs' ? await Runs() : null}
     </Page>
   );
 }
 
-async function Reservations() {
+async function Reservations(find: string) {
+  const patients = await pickPatients(find);
   const tz = await practiceTimeZone();
-  const d = await q<{ patients: Pet[]; runTypes: { id: string; name: string; nightlyRateMinor: string }[]; reservations: { id: string; ref: string; status: string; version: number; checkInOn: string; checkOutOn: string; holdExpiresAt: string | null; patient: { name: string } | null; client: { displayName: string } | null; runType: { name: string } | null }[] }>(`{
-    patients(where: { status: { equals: "active" } }, orderBy: { name: asc }, take: 300) { id name ownerships(where: { effectiveTo: null, role: { equals: "primary" } }, take: 1) { client { displayName } } }
+  const d = await q<{ runTypes: { id: string; name: string; nightlyRateMinor: string }[]; reservations: { id: string; ref: string; status: string; version: number; checkInOn: string; checkOutOn: string; holdExpiresAt: string | null; patient: { name: string } | null; client: { displayName: string } | null; runType: { name: string } | null }[] }>(`{
     runTypes(where: { active: { equals: true } }, orderBy: { name: asc }, take: 30) { id name nightlyRateMinor }
     reservations: boardingReservations(where: { status: { in: ["requested", "confirmed"] } }, orderBy: { checkInOn: asc }, take: 40) { id ref status version checkInOn checkOutOn holdExpiresAt patient { name } client { displayName } runType { name } }
   }`);
   return (
     <>
       <Section title="Hold nights for a pet">
+        <FindPatient path={PATH} find={find} shown={patients.length} />
         <CommandForm op="reserveBoarding" build="phase5" submit="Hold nights" paths={[PATH]} fields={[
-          { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...d.patients.map(pet)] },
+          { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...patients.map(petOption)] },
           { name: 'runTypeId', label: 'Kind of run', options: [{ value: '', label: 'Choose a run' }, ...d.runTypes.map(r => ({ value: r.id, label: `${r.name} · ${money(r.nightlyRateMinor)} a night` }))] },
           { name: 'checkInOn', label: 'Arrives (YYYY-MM-DD)', width: 'sm' }, { name: 'checkOutOn', label: 'Leaves (YYYY-MM-DD)', width: 'sm' },
           { name: 'notes', label: 'Notes' },

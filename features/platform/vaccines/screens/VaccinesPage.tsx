@@ -1,3 +1,5 @@
+import { pickPatients, petOption } from '../../lib/patientPick';
+import { FindPatient } from '../../components/FindPatient';
 import Link from 'next/link';
 import { q, practiceTimeZone } from '../../lib/server';
 import { calendarDay, label } from '../../lib/format';
@@ -20,14 +22,16 @@ const VIEWS = {
  * overdue (nothing is sent); a vaccine given
  * satisfies the matching reminder and opens the next one from the protocol.
  */
-export default async function VaccinesPage({ searchParams }: { searchParams?: Promise<{ view?: string; patient?: string }> }) {
+export default async function VaccinesPage({ searchParams }: { searchParams?: Promise<{ view?: string; patient?: string; pet?: string }> }) {
   const sp = (await searchParams) ?? {};
   const view = (sp.view && sp.view in VIEWS ? sp.view : 'due') as keyof typeof VIEWS;
   const tz = await practiceTimeZone();
   const today = todayIn(tz);
   const until = view === 'due' ? addDaysTo(today, 30) : addDaysTo(today, 3650);
+  const find = (sp.pet ?? '').trim();
+  const patients = sp.patient ? [] : await pickPatients(find);
   const patientFilter = sp.patient ? { patient: { id: { equals: sp.patient } } } : {};
-  const data = await q<{ patientReminders: Reminder[]; vaccineAdministrations: Vaccine[]; overdue: number; patient: { id: string; name: string } | null; reminderTypes: { id: string; name: string }[]; vaccineProducts: { id: string; name: string }[]; patients: { id: string; name: string; ref: string }[] }>(`
+  const data = await q<{ patientReminders: Reminder[]; vaccineAdministrations: Vaccine[]; overdue: number; patient: { id: string; name: string } | null; reminderTypes: { id: string; name: string }[]; vaccineProducts: { id: string; name: string }[] }>(`
     query V($r: PatientReminderWhereInput!, $v: VaccineAdministrationWhereInput!, $pid: ID) {
       patientReminders(where: $r, orderBy: { dueOn: asc }, take: 200) { id dueOn status source suppressedReason lastNotifiedAt version patient { id name species { name } } type { name } }
       vaccineAdministrations(where: $v, orderBy: { administeredOn: desc }, take: 100) { id administeredOn lotNumber site route doseSeries dueNextOn durationMonths source product { name } vaccinatedBy { displayName } certificate { id ref } patient { id name } }
@@ -35,7 +39,6 @@ export default async function VaccinesPage({ searchParams }: { searchParams?: Pr
       patient(where: { id: $pid }) { id name }
       reminderTypes(where: { active: { equals: true } }, orderBy: { name: asc }) { id name }
       vaccineProducts(where: { active: { equals: true } }, orderBy: { name: asc }) { id name }
-      patients(where: { status: { equals: "active" } }, orderBy: { name: asc }, take: 400) { id name ref }
     }`, {
     r: { ...patientFilter, status: { in: VIEWS[view].status }, ...(view === 'all' || sp.patient ? {} : { dueOn: { lte: until } }) },
     v: patientFilter,
@@ -75,10 +78,11 @@ export default async function VaccinesPage({ searchParams }: { searchParams?: Pr
       </Section>
 
       <Section title="Record a vaccine given elsewhere">
+        {sp.patient ? null : <FindPatient path={path} keep={{ view: sp.view }} find={find} shown={patients.length} />}
         <p className="text-xs text-muted-foreground">A vaccine from another clinic counts toward reminders once you have proof (certificate, invoice or the other clinic&apos;s record). Vaccines given here are recorded from the visit record.</p>
         <CommandForm op="recordOutsideVaccine" build="recordOutsideVaccine" submit="Record" fixed={sp.patient ? { patientId: sp.patient } : {}} paths={[path]}
           fields={[
-            ...(sp.patient ? [] : [{ name: 'patientId', label: 'Patient', width: 'lg' as const, options: data.patients.map(p => ({ value: p.id, label: `${p.name} · ${p.ref}` })) }]),
+            ...(sp.patient ? [] : [{ name: 'patientId', label: 'Patient', width: 'lg' as const, options: [{ value: '', label: 'Choose a patient' }, ...patients.map(petOption)] }]),
             { name: 'productId', label: 'Vaccine', width: 'lg', options: data.vaccineProducts.map(v => ({ value: v.id, label: v.name })) },
             { name: 'administeredOn', label: 'Given on (YYYY-MM-DD)', placeholder: '2026-03-14' },
             { name: 'lotNumber', label: 'Lot', width: 'sm' },

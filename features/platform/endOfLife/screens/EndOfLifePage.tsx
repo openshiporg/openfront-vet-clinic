@@ -1,3 +1,5 @@
+import { pickPatients, petOption, pickPeople } from '../../lib/patientPick';
+import { FindPatient } from '../../components/FindPatient';
 import Link from 'next/link';
 import { q, practiceTimeZone } from '../../lib/server';
 import { when, label } from '../../lib/format';
@@ -17,30 +19,30 @@ const STEPS: Record<string, { step: string; text: string }[]> = {
 };
 
 /** End of life: euthanasia consent and record, then the tagged aftercare chain and keepsakes. */
-export default async function EndOfLifePage({ searchParams }: { searchParams?: Promise<{ view?: string }> }) {
+export default async function EndOfLifePage({ searchParams }: { searchParams?: Promise<{ view?: string; pet?: string }> }) {
   const sp = (await searchParams) ?? {};
   const view = sp.view === 'aftercare' ? 'aftercare' : 'consent';
   const tz = await practiceTimeZone();
   return (
     <Page title="End of life">
       <Tabs items={[{ key: 'consent', label: 'Consent & record', href: PATH }, { key: 'aftercare', label: 'Aftercare', href: `${PATH}?view=aftercare` }]} active={view} />
-      {view === 'consent' ? await Consent(tz) : await Aftercare(tz)}
+      {view === 'consent' ? await Consent(tz, (sp.pet ?? '').trim()) : await Aftercare(tz)}
     </Page>
   );
 }
 
-async function Consent(tz: string) {
-  const d = await q<{ consents: { id: string; ref: string; status: string; version: number; aftercare: string; signedAt: string | null; patient: { name: string } | null; client: { displayName: string } | null }[]; patients: { id: string; name: string; ownerships: { client: { displayName: string } | null }[] }[]; people: { id: string; firstName: string; lastName: string; client: { displayName: string } | null }[] }>(`{
-    consents: euthanasiaConsents(where: { status: { equals: "signed" } }, orderBy: { createdAt: desc }, take: 30) { id ref status version aftercare signedAt patient { name } client { displayName } }
-    patients(where: { status: { equals: "active" } }, orderBy: { name: asc }, take: 300) { id name ownerships(where: { effectiveTo: null, role: { equals: "primary" } }, take: 1) { client { displayName } } }
-    people: clientPeople(orderBy: { lastName: asc }, take: 300) { id firstName lastName client { displayName } }
+async function Consent(tz: string, find: string) {
+  const [patients, people] = await Promise.all([pickPatients(find), pickPeople(find)]);
+  const d = await q<{ consents: { id: string; ref: string; status: string; version: number; aftercare: string; signedAt: string | null; patient: { id: string; name: string } | null; client: { displayName: string } | null }[] }>(`{
+    consents: euthanasiaConsents(where: { status: { equals: "signed" } }, orderBy: { createdAt: desc }, take: 30) { id ref status version aftercare signedAt patient { id name } client { displayName } }
   }`);
   return (
     <>
       <Section title="Record consent">
+        <FindPatient path={PATH} find={find} shown={patients.length} />
         <CommandForm op="signEuthanasiaConsent" build="phase5" submit="Save consent" paths={[PATH]} fields={[
-          { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...d.patients.map(p => ({ value: p.id, label: `${p.name} · ${p.ownerships[0]?.client?.displayName ?? 'no owner on file'}` }))] },
-          { name: 'signerId', label: 'Who is signing', options: [{ value: '', label: 'Choose the signer' }, ...d.people.map(p => ({ value: p.id, label: `${p.firstName} ${p.lastName} · ${p.client?.displayName ?? ''}` }))] },
+          { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...patients.map(petOption)] },
+          { name: 'signerId', label: 'Who is signing', options: [{ value: '', label: 'Choose the signer' }, ...people.map(p => ({ value: p.id, label: `${p.firstName} ${p.lastName} · ${p.client?.displayName ?? ''}` }))] },
           { name: 'authority', label: 'Authority', options: AUTHORITY, defaultValue: 'owner' },
           { name: 'biteAttestation', label: 'Bite history', options: BITE, defaultValue: 'no_bite' },
           { name: 'aftercare', label: 'Aftercare wanted', options: AFTERCARE, defaultValue: 'private_cremation' },
@@ -54,7 +56,7 @@ async function Consent(tz: string) {
           <div key={c.id} className="border-b py-2 last:border-0">
             <Row><div className="min-w-0 flex-1"><span className="font-medium">{c.patient?.name}</span> · {c.client?.displayName}<Meta>{c.ref} · {label(c.aftercare)}{c.signedAt ? ` · signed ${when(c.signedAt, tz, 'dayTime')}` : ''}</Meta></div><Status value={c.status} /></Row>
             <div className="mt-2 flex flex-wrap items-end gap-2">
-              <CommandForm op="recordEuthanasia" build="phase5" submit="Record the death" confirm="This ends the pet's record as living, ends any plan and cancels bookings. Continue?" fixed={{ consentId: c.id, patientId: d.patients.find(p => p.name === c.patient?.name)?.id ?? '', expectedVersion: '1' }} paths={[PATH, `${PATH}?view=aftercare`]} fields={[
+              <CommandForm op="recordEuthanasia" build="phase5" submit="Record the death" confirm="This ends the pet's record as living, ends any plan and cancels bookings. Continue?" fixed={{ consentId: c.id, patientId: c.patient?.id ?? '', expectedVersion: '1' }} paths={[PATH, `${PATH}?view=aftercare`]} fields={[
                 { name: 'tagNumber', label: 'Body tag number', width: 'sm' }, { name: 'causeNote', label: 'Reason' },
               ]} />
               <ActionButton op="revokeEuthanasiaConsent" vars={{ consentId: c.id, expectedVersion: c.version }} ask="Why is the consent withdrawn?" paths={[PATH]}>Withdraw</ActionButton>

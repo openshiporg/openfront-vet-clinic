@@ -1,3 +1,5 @@
+import { pickPatients, petOption } from '../../lib/patientPick';
+import { FindPatient } from '../../components/FindPatient';
 import { q, practiceTimeZone } from '../../lib/server';
 import { when, money } from '../../lib/format';
 import { Page, Row, Empty, Status, Meta, Section } from '../../components/ui';
@@ -13,11 +15,12 @@ const NEXT: Record<string, { to: string; text: string }[]> = {
 };
 
 /** Grooming: bookings, per-pet style notes that keep their history, completion charges from the price list. */
-export default async function GroomingPage() {
+export default async function GroomingPage({ searchParams }: { searchParams?: Promise<{ pet?: string }> }) {
+  const find = ((await searchParams)?.pet ?? '').trim();
+  const patients = await pickPatients(find);
   const tz = await practiceTimeZone();
-  const d = await q<{ grooms: { id: string; ref: string; status: string; version: number; startsAt: string; service: string; priceMinor: string; patient: { id: string; name: string } | null; client: { displayName: string } | null; groomer: { displayName: string } | null }[]; patients: { id: string; name: string; ownerships: { client: { displayName: string } | null }[] }[]; groomers: { id: string; displayName: string }[]; items: { code: string; name: string; priceMinor: string }[]; notes: { id: string; versionNo: number; blade: string | null; style: string | null; behaviour: string | null; notes: string | null; patient: { id: string } | null }[] }>(`{
+  const d = await q<{ grooms: { id: string; ref: string; status: string; version: number; startsAt: string; service: string; priceMinor: string; patient: { id: string; name: string } | null; client: { displayName: string } | null; groomer: { displayName: string } | null }[]; groomers: { id: string; displayName: string }[]; items: { code: string; name: string; priceMinor: string }[]; notes: { id: string; versionNo: number; blade: string | null; style: string | null; behaviour: string | null; notes: string | null; patient: { id: string } | null }[] }>(`{
     grooms: groomAppointments(where: { status: { in: ["booked", "checked_in", "in_progress", "ready"] } }, orderBy: { startsAt: asc }, take: 60) { id ref status version startsAt service priceMinor patient { id name } client { displayName } groomer { displayName } }
-    patients(where: { status: { equals: "active" } }, orderBy: { name: asc }, take: 300) { id name ownerships(where: { effectiveTo: null, role: { equals: "primary" } }, take: 1) { client { displayName } } }
     groomers: staffMembers(where: { active: { equals: true } }, orderBy: { displayName: asc }, take: 50) { id displayName }
     items: serviceItems(where: { area: { equals: "grooming" }, active: { equals: true } }, orderBy: { name: asc }, take: 20) { code name priceMinor }
     notes: groomNotes(orderBy: { createdAt: desc }, take: 200) { id versionNo blade style behaviour notes patient { id } }
@@ -26,8 +29,9 @@ export default async function GroomingPage() {
   return (
     <Page title="Grooming">
       <Section title="Book a groom">
+        <FindPatient path={PATH} find={find} shown={patients.length} />
         <CommandForm op="bookGroom" build="phase5" submit="Book" paths={[PATH]} fields={[
-          { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...d.patients.map(p => ({ value: p.id, label: `${p.name} · ${p.ownerships[0]?.client?.displayName ?? 'no owner on file'}` }))] },
+          { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...patients.map(petOption)] },
           { name: 'groomerId', label: 'Groomer', options: [{ value: '', label: 'Choose a groomer' }, ...d.groomers.map(g => ({ value: g.id, label: g.displayName }))] },
           { name: 'service', label: 'Service', options: [{ value: '', label: 'Choose a service' }, ...services] },
           { name: 'startsAt', label: 'Starts (YYYY-MM-DDTHH:MM)', placeholder: '2026-11-20T10:00', width: 'sm' },

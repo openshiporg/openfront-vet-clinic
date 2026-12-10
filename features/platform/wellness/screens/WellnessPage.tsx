@@ -1,3 +1,5 @@
+import { pickPatients, petOption, pickPeople } from '../../lib/patientPick';
+import { FindPatient } from '../../components/FindPatient';
 import Link from 'next/link';
 import { q } from '../../lib/server';
 import { cardPublishableKey } from '@/features/integrations/payment';
@@ -15,7 +17,7 @@ type Enr = { id: string; ref: string; status: string; version: number; startedOn
 type Attempt = { id: string; periodKey: string; generation: number; status: string; amountMinor: string; message: string | null; enrollment: { ref: string; patient: { name: string } | null } | null };
 
 /** Wellness plans: plan versions, enrolments with consent, monthly billing run, included care. */
-export default async function WellnessPage({ searchParams }: { searchParams?: Promise<{ view?: string }> }) {
+export default async function WellnessPage({ searchParams }: { searchParams?: Promise<{ view?: string; pet?: string }> }) {
   const sp = (await searchParams) ?? {};
   const views = ['members', 'billing', 'plans'] as const;
   const view = (views as readonly string[]).includes(sp.view ?? '') ? (sp.view as (typeof views)[number]) : 'members';
@@ -33,28 +35,28 @@ export default async function WellnessPage({ searchParams }: { searchParams?: Pr
         ]}
         active={view}
       />
-      {view === 'members' ? await Members() : null}
+      {view === 'members' ? await Members((sp.pet ?? '').trim()) : null}
       {view === 'billing' ? await Billing() : null}
       {view === 'plans' ? await Plans() : null}
     </Page>
   );
 }
 
-async function Members() {
+async function Members(find: string) {
+  const [patients, people] = await Promise.all([pickPatients(find), pickPeople(find)]);
   const publishableKey = cardPublishableKey();
-  const d = await q<{ enrollments: Enr[]; patients: { id: string; name: string; ownerships: { client: { displayName: string } | null }[] }[]; versions: Version[]; people: { id: string; firstName: string; lastName: string; client: { displayName: string } | null }[] }>(`{
+  const d = await q<{ enrollments: Enr[]; versions: Version[]; }>(`{
     enrollments(orderBy: { createdAt: desc }, take: 40) { id ref status version startedOn termStartsOn termEndsOn cardLabel trueUpMinor patient { name } client { displayName } plan { name } planVersion { monthlyPriceMinor } }
-    patients(where: { status: { equals: "active" } }, orderBy: { name: asc }, take: 300) { id name ownerships(where: { effectiveTo: null, role: { equals: "primary" } }, take: 1) { client { displayName } } }
     versions: wellnessPlanVersions(where: { status: { equals: "published" } }, orderBy: { label: asc }, take: 50) { id label status monthlyPriceMinor termMonths plan { id name } }
-    people: clientPeople(orderBy: { lastName: asc }, take: 300) { id firstName lastName client { displayName } }
   }`);
   return (
     <>
       <Section title="Enrol a pet">
+        <FindPatient path={PATH} find={find} shown={patients.length} />
         <CommandForm op="enrolPatient" build="phase5" submit="Enrol and take first month" paths={[PATH]} fields={[
-          { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...d.patients.map(p => ({ value: p.id, label: `${p.name} · ${p.ownerships[0]?.client?.displayName ?? 'no owner on file'}` }))] },
+          { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...patients.map(petOption)] },
           { name: 'planVersionId', label: 'Plan', options: [{ value: '', label: 'Choose a plan' }, ...d.versions.map(v => ({ value: v.id, label: `${v.plan?.name} · ${v.label} · ${money(v.monthlyPriceMinor)} a month` }))] },
-          { name: 'signerId', label: 'Who is signing', options: [{ value: '', label: 'Choose the signer' }, ...d.people.map(p => ({ value: p.id, label: `${p.firstName} ${p.lastName} · ${p.client?.displayName ?? ''}` }))] },
+          { name: 'signerId', label: 'Who is signing', options: [{ value: '', label: 'Choose the signer' }, ...people.map(p => ({ value: p.id, label: `${p.firstName} ${p.lastName} · ${p.client?.displayName ?? ''}` }))] },
           { name: 'method', label: 'How it was signed', options: METHODS, defaultValue: 'in_person' },
           { name: 'affirmed', label: 'Read the renewal terms aloud and the signer agrees', options: [{ value: 'false', label: 'Not yet' }, { value: 'true', label: 'Yes, agreed' }], defaultValue: 'false' },
         ]} card={{ publishableKey, label: 'The signer\u2019s card' }} />
@@ -71,7 +73,7 @@ async function Members() {
               <div className="mt-2 flex flex-wrap gap-2">
                 <CommandForm op="useEntitlement" build="phase5" submit="Use included care" fixed={{ enrollmentId: e.id }} paths={[PATH]} fields={[{ name: 'code', label: 'Item code', placeholder: 'EXAM', width: 'sm' }, { name: 'qty', label: 'How many', defaultValue: '1', width: 'sm' }]} />
                 <CommandForm op="replacePlanCard" build="phase5" submit="Replace card" fixed={{ enrollmentId: e.id, affirmed: 'true' }} paths={[PATH]} fields={[
-                  { name: 'signerId', label: 'Who is signing', options: [{ value: '', label: 'Choose the signer' }, ...d.people.map(p => ({ value: p.id, label: `${p.firstName} ${p.lastName}` }))] },
+                  { name: 'signerId', label: 'Who is signing', options: [{ value: '', label: 'Choose the signer' }, ...people.map(p => ({ value: p.id, label: `${p.firstName} ${p.lastName}` }))] },
                 ]} card={{ publishableKey, label: 'New card' }} />
                 <ActionButton op="cancelEnrollment" vars={{ enrollmentId: e.id, expectedVersion: e.version }} ask="Why is this plan being cancelled?" confirm="Cancel this plan? Care used above what was paid is charged once." paths={[PATH]}>Cancel plan</ActionButton>
               </div>

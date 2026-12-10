@@ -1,3 +1,5 @@
+import { pickPatients, petOption } from '../../lib/patientPick';
+import { FindPatient } from '../../components/FindPatient';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { q, practiceTimeZone, myPermissions } from '../../lib/server';
@@ -12,7 +14,6 @@ type Order = {
 };
 type Result = { id: string; status: string; worstFlag: string; source: string; receivedAt: string; labOrder: { ref: string; status: string; patient: { id: string; name: string } | null } | null; values: { externalCode: string; valueNumeric: string | null; valueText: string; unit: string; flag: string }[] };
 type Lab = { id: string; name: string; kind: string; tests: { id: string; code: string; name: string }[] };
-type Patient = { id: string; name: string };
 
 const PATH = '/dashboard/platform/results';
 const SPECIMENS = ['whole_blood', 'serum', 'plasma', 'urine', 'feces', 'tissue', 'swab', 'fluid', 'other'].map(v => ({ value: v, label: label(v) }));
@@ -24,13 +25,14 @@ const RESULT_STATUS = [{ value: 'final', label: 'Final' }, { value: 'partial', l
  * review records the call to the client; corrections show as new rows that supersede the old one.
  * Each button shows only to people whose role lets them do it: ordering and reading for vets, collecting and entering for the team.
  */
-export default async function ResultsPage() {
+export default async function ResultsPage({ searchParams }: { searchParams?: Promise<{ pet?: string }> }) {
+  const find = ((await searchParams)?.pet ?? '').trim();
+  const patients = await pickPatients(find);
   const [data, tz, can] = await Promise.all([
-    q<{ labOrders: Order[]; labResults: Result[]; laboratories: Lab[]; patients: Patient[] }>(`{
+    q<{ labOrders: Order[]; labResults: Result[]; laboratories: Lab[] }>(`{
       labOrders(orderBy: { createdAt: desc }, take: 60) { id ref status version sentAt createdAt accessionId patient { id name } lab { id name kind } tests(take: 10) { code name } }
       labResults(orderBy: { receivedAt: desc }, take: 60) { id status worstFlag source receivedAt labOrder { ref status patient { id name } } values(take: 20) { externalCode valueNumeric valueText unit flag } }
       laboratories(where: { status: { equals: "active" } }, orderBy: { name: asc }, take: 20) { id name kind tests(where: { status: { equals: "active" } }, orderBy: { name: asc }, take: 50) { id code name } }
-      patients(where: { status: { equals: "active" } }, orderBy: { name: asc }, take: 300) { id name }
     }`),
     practiceTimeZone(),
     myPermissions(['canOrder', 'canWriteRecord', 'canSignRecord', 'canMessageClients', 'canBook', 'canReadClinical'] as const),
@@ -55,12 +57,13 @@ export default async function ResultsPage() {
       </div>
       {canOrder ? (
         <Section title="Order lab work">
+        <FindPatient path={PATH} find={find} shown={patients.length} />
           {data.laboratories.length ? data.laboratories.map(l => (
             <div key={l.id} className="space-y-1 border-b py-2 last:border-0">
               <Meta>{l.name} ({l.kind === 'in_house' ? 'run here' : 'sent out'}): {testList(l) || 'no active tests'}</Meta>
               {l.tests.length ? (
                 <CommandForm op="orderLab" build="phase6" submit="Order" fixed={{ labId: l.id }} paths={[PATH]} fields={[
-                  { name: 'patientId', label: 'Patient', options: data.patients.map(p => ({ value: p.id, label: p.name })), defaultValue: data.patients[0]?.id ?? '' },
+                  { name: 'patientId', label: 'Patient', options: [{ value: '', label: 'Choose a patient' }, ...patients.map(petOption)] },
                   { name: 'testIds', label: 'Test', options: l.tests.map(t => ({ value: t.id, label: t.name })), defaultValue: l.tests[0].id },
                 ]} />
               ) : null}
