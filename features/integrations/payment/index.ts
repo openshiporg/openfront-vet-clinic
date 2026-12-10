@@ -26,6 +26,8 @@ export interface PaymentAdapter {
   charge(input: ChargeInput): Promise<ChargeResult>
   /** Ask the processor what happened to a charge. Read-only: it never creates or confirms a charge. */
   resolve(input: ChargeInput & { providerRef: string | null }): Promise<ChargeResult>
+  /** Call off a charge the cardholder never finished. A charge that already went through is reported as succeeded, not cancelled. */
+  cancel(providerRef: string): Promise<ChargeResult>
   refund(input: RefundInput): Promise<RefundResult>
   /** Verify and read a processor event. Throws when the signature is wrong. */
   readEvent(rawBody: string, headers: Record<string, string | undefined>): WebhookEvent
@@ -146,6 +148,18 @@ export const stripeAdapter: PaymentAdapter = {
       return { outcome: 'unknown', providerRef: input.providerRef, message: 'The card processor still did not answer.' }
     }
   },
+  async cancel(providerRef) {
+    try {
+      const got = await stripeCall(`/payment_intents/${encodeURIComponent(providerRef)}/cancel`, 'POST', { cancellation_reason: 'abandoned' })
+      if (got.status === 200) return intentResult(200, got.json)
+      // Refused because the intent is already final: say what it is.
+      const now = await stripeCall(`/payment_intents/${encodeURIComponent(providerRef)}`, 'GET', null)
+      if (now.status === 200) return intentResult(200, now.json)
+      return { outcome: 'unknown', providerRef, message: 'The card processor did not answer. Try again in a moment.' }
+    } catch {
+      return { outcome: 'unknown', providerRef, message: 'The card processor did not answer. Try again in a moment.' }
+    }
+  },
   async refund(input) {
     try {
       const { status, json } = await stripeCall('/refunds', 'POST', {
@@ -184,6 +198,7 @@ export const manualAdapter: PaymentAdapter = {
   key: 'manual',
   async charge() { return { outcome: 'failed', providerRef: null, message: 'This tender is recorded by hand, not charged.' } },
   async resolve() { return { outcome: 'failed', providerRef: null, message: 'Nothing to check for a hand-recorded payment.' } },
+  async cancel() { return { outcome: 'unknown', providerRef: null, message: 'Nothing to cancel for a hand-recorded payment.' } },
   async refund(input) { return { outcome: 'succeeded', providerRef: `manual-${input.idempotencyKey.slice(-12)}`, message: 'Refund recorded; hand the money back.' } },
   readEvent() { throw new Error('A hand-recorded tender has no events.') },
 }
@@ -193,6 +208,7 @@ export const terminalAdapter: PaymentAdapter = {
   key: 'terminal',
   async charge() { return { outcome: 'failed', providerRef: null, message: 'No card reader is attached. Record the card payment by hand or use the card form.' } },
   resolve: async () => ({ outcome: 'failed', providerRef: null, message: 'No card reader is attached.' }),
+  cancel: async () => ({ outcome: 'unknown', providerRef: null, message: 'No card reader is attached.' }),
   refund: input => stripeAdapter.refund(input),
   readEvent: (raw, headers) => stripeAdapter.readEvent(raw, headers),
 }

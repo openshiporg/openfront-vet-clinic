@@ -4,7 +4,7 @@ import { command } from '../lib/command'
 import { auditCreate, casUpdate, lockRow, transition } from '../lib/cas'
 import { consumeApproval, requestApproval } from '../lib/approval'
 import { registerApplier } from '../lib/approvalAppliers'
-import { actorUserId, can, systemActor, type Actor } from '../lib/actor'
+import { actorUserId, can, principalKey, systemActor, type Actor } from '../lib/actor'
 import { DomainError, Codes, isDomainError } from '../lib/errors'
 import { nextReference } from '../lib/sequence'
 import { balanceOfInvoice, paymentTotals, post, soleAllocatedInvoice } from '../lib/ledger'
@@ -438,7 +438,27 @@ export async function resolveUnknownPayment(prisma: any, actor: Actor, paymentId
   const attempt = pay.attempts[0]
   if (!cardConfigured()) return { id: pay.id, ref: pay.ref, status: pay.status, message: 'The card processor is not reachable from here.' }
   const outcome = await adapterFor(pay.provider).resolve({ amountMinor: pay.amountMinor, currencyCode: pay.currencyCode, idempotencyKey: attempt.providerIdempotencyKey, description: `Payment ${pay.ref}`, metadata: { payment: pay.id }, providerRef: pay.providerRef || attempt.providerRef || null })
-  return recordOutcome({ prisma, session: null }, actor, pay.id, attempt.id, outcome, `resolve:${pay.id}:${outcome.outcome}:${outcome.providerRef ?? ''}`)
+  // The receipt belongs to the person who asked: a second person checking the same payment gets the same answer, not a refused key.
+  return recordOutcome({ prisma, session: null }, actor, pay.id, attempt.id, outcome, `resolve:${pay.id}:${outcome.outcome}:${outcome.providerRef ?? ''}:${principalKey(actor)}`)
+}
+
+/**
+ * Call off a card payment the cardholder never finished (the bank asked them to confirm and they did not). The processor
+ * cancels the charge, the payment is marked failed and nothing is owed to anyone. If the charge had gone through after all,
+ * it is recorded as paid instead.
+ */
+export async function cancelOpenPayment(_root: unknown, args: { paymentId: string }, context: Ctx) {
+  return gated(context, { permissions: [...TAKERS], tool: 'payment.cancel', humanOnly: true }, args, async actor => {
+    const pay = await context.prisma.payment.findUnique({ where: { id: args.paymentId }, select: { id: true, ref: true, status: true, provider: true, providerRef: true, attempts: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, providerRef: true } } } })
+    if (!pay) throw new DomainError(Codes.NOT_FOUND, 'Payment not found.')
+    if (!['pending', 'unknown'].includes(pay.status)) throw new DomainError(Codes.GUARD_FAILED, `This payment is ${pay.status}. Only a payment still waiting on the card processor can be cancelled.`)
+    const attempt = pay.attempts[0]
+    const ref = pay.providerRef || attempt?.providerRef
+    if (!attempt || !ref) throw new DomainError(Codes.GUARD_FAILED, 'The card processor has not named this payment yet. Press "Check status" first.')
+    if (!cardConfigured()) throw new DomainError(Codes.GUARD_FAILED, 'The card processor is not reachable from here.')
+    const outcome = await adapterFor(pay.provider).cancel(ref)
+    return recordOutcome(context, actor, pay.id, attempt.id, outcome, `cancel:${pay.id}:${outcome.outcome}:${principalKey(actor)}`)
+  })
 }
 
 export async function checkPaymentStatus(_root: unknown, args: { paymentId: string }, context: Ctx) {
@@ -711,7 +731,7 @@ export async function closeArPeriod(_root: unknown, args: { periodId: string; ex
       const staff = await staffOf(uow, actor).catch(() => null)
       const drafts = await uow.tx.invoice.count({ where: { status: 'draft', createdAt: { lte: new Date(period.endsOn.getTime() + 86_400_000) } } })
       const pending = await uow.tx.payment.count({ where: { status: { in: ['pending', 'unknown'] }, createdAt: { lte: new Date(period.endsOn.getTime() + 86_400_000) } } })
-      if (pending) throw new DomainError(Codes.GUARD_FAILED, `${pending} ${pending === 1 ? 'payment is' : 'payments are'} still waiting on the card processor. Check ${pending === 1 ? 'its' : 'their'} status first.`, { reason: 'pending_payments' })
+      if (pending) throw new DomainError(Codes.GUARD_FAILED, `${pending} ${pending === 1 ? 'payment is' : 'payments are'} still waiting on the card processor. Check ${pending === 1 ? 'its' : 'their'} status under Payments, or cancel ${pending === 1 ? 'it' : 'them'} if the client never finished paying.`, { reason: 'pending_payments' })
       const row = await transition(uow, { model: 'ArPeriod', id: period.id, from: ['open'], to: 'closed', expectedVersion: args.expectedVersion, actor, eventType: 'period.closed', data: { closedAt: uow.now, closedById: staff?.id ?? null }, metadata: { draftInvoices: drafts } })
       return { id: row.id, status: row.status }
     })

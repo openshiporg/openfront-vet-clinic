@@ -193,6 +193,7 @@ const OPS: Record<string, Record<string, string>> = {
   recordPayment: { clientId: 'ID!', invoiceId: 'ID', depositId: 'ID', method: 'String!', amountMinor: 'String!', reference: 'String', note: 'String', postedOn: 'String', allowOverpay: 'Boolean', payerAuthorizationId: 'ID' },
   takeCardPayment: { clientId: 'ID!', invoiceId: 'ID', depositId: 'ID', amountMinor: 'String!', paymentMethodId: 'String' },
   checkPaymentStatus: { paymentId: 'ID!' },
+  cancelOpenPayment: { paymentId: 'ID!' },
   applyDeposit: { depositId: 'ID!', invoiceId: 'ID!', expectedVersion: 'Int!' },
   issueCreditNote: { invoiceId: 'ID!', amountMinor: 'String!', reason: 'String!' },
   requestRefund: { paymentId: 'ID!', invoiceId: 'ID', amountMinor: 'String!', reason: 'String!' },

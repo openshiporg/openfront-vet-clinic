@@ -316,6 +316,7 @@ async function Payments(day?: string) {
               <div className="min-w-0 flex-1"><span className="font-medium">{money(p.amountMinor, p.currencyCode)}</span> · {p.client?.displayName}<Meta>{p.ref} · {label(p.method)}{p.forInvoice ? ` · ${p.forInvoice.ref}` : ''}{BigInt(p.refundedMinor) > 0n ? ` · refunded ${money(p.refundedMinor, p.currencyCode)}` : ''}</Meta></div>
               <Status value={p.status} />
               {['unknown', 'pending'].includes(p.status) || (p.status === 'failed' && ['card_on_file', 'payment_link'].includes(p.method)) ? <ActionButton op="checkPaymentStatus" vars={{ paymentId: p.id }} paths={[PATH]}>Check status</ActionButton> : null}
+              {['unknown', 'pending'].includes(p.status) && ['card_on_file', 'payment_link'].includes(p.method) ? <ActionButton op="cancelOpenPayment" vars={{ paymentId: p.id }} paths={[PATH]} confirm={`Cancel ${p.ref}? Use this when the client never finished the card payment. The card is not charged.`}>Cancel payment</ActionButton> : null}
             </Row>
             {p.status === 'succeeded' && BigInt(p.refundedMinor) < BigInt(p.amountMinor) ? <CommandForm className="mt-2" op="requestRefund" build="billing" submit="Refund" fixed={{ paymentId: p.id, invoiceId: p.forInvoice?.id ?? '' }} paths={[PATH]} fields={[{ name: 'amount', label: 'Refund (dollars)', width: 'sm' }, { name: 'reason', label: 'Reason' }]} /> : null}
           </div>

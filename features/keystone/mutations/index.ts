@@ -241,6 +241,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         recordPayment(clientId: ID!, invoiceId: ID, depositId: ID, method: String!, amountMinor: String!, reference: String, note: String, postedOn: String, allowOverpay: Boolean, payerAuthorizationId: ID, idempotencyKey: String!): JSON
         takeCardPayment(clientId: ID!, invoiceId: ID, depositId: ID, amountMinor: String!, paymentMethodId: String, idempotencyKey: String!): JSON
         checkPaymentStatus(paymentId: ID!, idempotencyKey: String): JSON
+        cancelOpenPayment(paymentId: ID!, idempotencyKey: String): JSON
         applyDeposit(depositId: ID!, invoiceId: ID!, expectedVersion: Int!, idempotencyKey: String!): JSON
         issueCreditNote(invoiceId: ID!, amountMinor: String!, reason: String!, idempotencyKey: String!): JSON
         requestRefund(paymentId: ID!, invoiceId: ID, amountMinor: String!, reason: String!, idempotencyKey: String!): JSON
@@ -410,6 +411,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         recordPayment: op(billing.recordPayment),
         takeCardPayment: op(billing.takeCardPayment),
         checkPaymentStatus: op(billing.checkPaymentStatus),
+        cancelOpenPayment: op(billing.cancelOpenPayment),
         applyDeposit: op(billing.applyDeposit),
         issueCreditNote: op(billing.issueCreditNote),
         requestRefund: op(billing.requestRefund),
