@@ -2,7 +2,7 @@ import { headers } from 'next/headers';
 import { q, practiceTimeZone, myPermissions } from '../../lib/server';
 import { cardPublishableKey } from '@/features/integrations/payment';
 import { PayLinkButton } from '../../components/PayLinkButton';
-import { todayIn } from '../../lib/clinic';
+import { todayIn, dayBounds, addDaysTo, validDate } from '../../lib/clinic';
 import { calendarDay, money, label } from '../../lib/format';
 import { Page, Row, Empty, Status, Meta, Section, Tabs, Stat } from '../../components/ui';
 import { CommandForm } from '../../components/CommandForm';
@@ -44,7 +44,7 @@ const METHODS: Opt[] = [
 ];
 
 /** Estimates, treatment plans, invoices, payments, receivables, fee schedule and insurance claims (BUILD-PLAN P4). */
-export default async function BillingPage({ searchParams }: { searchParams?: Promise<{ view?: string; pet?: string }> }) {
+export default async function BillingPage({ searchParams }: { searchParams?: Promise<{ view?: string; pet?: string; day?: string }> }) {
   const sp = (await searchParams) ?? {};
   const views = ['invoices', 'estimates', 'plans', 'payments', 'receivables', 'fees', 'claims'] as const;
   const view = (views as readonly string[]).includes(sp.view ?? '') ? (sp.view as (typeof views)[number]) : 'invoices';
@@ -72,7 +72,7 @@ export default async function BillingPage({ searchParams }: { searchParams?: Pro
       {view === 'invoices' ? await Invoices(find) : null}
       {view === 'estimates' ? await Estimates(find) : null}
       {view === 'plans' ? await Plans() : null}
-      {view === 'payments' ? await Payments() : null}
+      {view === 'payments' ? await Payments(sp.day) : null}
       {view === 'receivables' ? await Receivables() : null}
       {view === 'fees' ? await Fees() : null}
       {view === 'claims' ? await Claims(find) : null}
@@ -268,13 +268,47 @@ async function Plans() {
   );
 }
 
-async function Payments() {
+/** What the practice took on one day, by how it was paid, less what it gave back: the figure the front desk counts the drawer against. */
+async function DayTakings({ chosen }: { chosen?: string }) {
+  const tz = await practiceTimeZone();
+  const today = todayIn(tz);
+  const day = validDate(chosen, today);
+  const { from, to } = dayBounds(day, tz);
+  const d = await q<{ payments: { method: string; amountMinor: string }[]; refunds: { amountMinor: string; payment: { method: string } | null }[] }>(`
+    query Takings($from: DateTime!, $to: DateTime!) {
+      payments(where: { status: { equals: "succeeded" }, receivedAt: { gte: $from, lt: $to } }, take: 500) { method amountMinor }
+      refunds(where: { status: { equals: "succeeded" }, processedAt: { gte: $from, lt: $to } }, take: 500) { amountMinor payment { method } }
+    }`, { from, to });
+  const by = new Map<string, { taken: bigint; count: number; back: bigint }>();
+  const row = (m: string) => by.get(m) ?? by.set(m, { taken: 0n, count: 0, back: 0n }).get(m)!;
+  for (const p of d.payments) { const r = row(p.method); r.taken += BigInt(p.amountMinor); r.count += 1; }
+  for (const r of d.refunds) row(r.payment?.method ?? 'other').back += BigInt(r.amountMinor);
+  const rows = [...by.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const taken = rows.reduce((n, [, r]) => n + r.taken, 0n);
+  const back = rows.reduce((n, [, r]) => n + r.back, 0n);
+  const href = (date: string) => `${PATH}?view=payments&day=${date}`;
+  return (
+    <Section title="Taken on the day" aside={<span className="flex flex-wrap items-center gap-3 text-sm"><a className="underline" href={href(addDaysTo(day, -1))}>← Previous</a><span className="font-medium">{calendarDay(day)}</span>{day < today ? <a className="underline" href={href(addDaysTo(day, 1))}>Next →</a> : null}</span>}>
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        <Stat name="Taken" value={money(String(taken))} />
+        <Stat name="Refunded" value={money(String(back))} />
+        <Stat name="Net" value={money(String(taken - back))} />
+      </div>
+      {rows.length ? rows.map(([m, r]) => (
+        <Row key={m}><span>{label(m)}</span><Meta>{r.count} {r.count === 1 ? 'payment' : 'payments'} · {money(String(r.taken))}{r.back > 0n ? ` · refunded ${money(String(r.back))}` : ''} · net {money(String(r.taken - r.back))}</Meta></Row>
+      )) : <Empty>Nothing taken or refunded on this day.</Empty>}
+    </Section>
+  );
+}
+
+async function Payments(day?: string) {
   const d = await q<{ payments: { id: string; ref: string; method: string; status: string; amountMinor: string; refundedMinor: string; currencyCode: string; receivedAt: string | null; createdAt: string; client: { displayName: string } | null; forInvoice: { id: string; ref: string } | null }[]; refunds: { id: string; ref: string; status: string; amountMinor: string; reason: string; message: string; approval: { id: string; status: string } | null; payment: { ref: string; client: { displayName: string } | null } | null }[] }>(`{
     payments(orderBy: { createdAt: desc }, take: 40) { id ref method status amountMinor refundedMinor currencyCode receivedAt createdAt client { displayName } forInvoice { id ref } }
     refunds(orderBy: { createdAt: desc }, take: 30) { id ref status amountMinor reason message approval { id status } payment { ref client { displayName } } }
   }`);
   return (
     <>
+      <DayTakings chosen={day} />
       <Section title="Payments">
         {d.payments.length ? d.payments.map(p => (
           <div key={p.id} className="border-b py-2 last:border-0">
