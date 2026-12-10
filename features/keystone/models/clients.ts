@@ -13,7 +13,8 @@ const CLIENT_READ = ['canManageClients', 'canBook', 'canReadClientPII', 'canRead
 const PATIENT_READ = ['canReadClinical', 'canBook', 'canManagePatients', 'canCheckIn'] as const
 
 export const Client = list({
-  access: governed([...CLIENT_READ]),
+  // Finance staff read the household account (name, address, credit limit) so invoices, statements and the owing list name who owes; the people and their contact details stay with CLIENT_READ.
+  access: governed([...CLIENT_READ, 'canViewFinance']),
   ui: { labelField: 'displayName', listView: { initialColumns: ['ref', 'displayName', 'kind', 'status', 'primaryLocation'] } },
   fields: {
     ref: systemText({ indexed: 'unique', required: true }),
