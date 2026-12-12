@@ -1,4 +1,5 @@
 import { headers } from 'next/headers';
+import { originFromHeaders } from '@/features/keystone/mcp-oauth/core';
 import { q, practiceTimeZone, myPermissions } from '../../lib/server';
 import { cardPublishableKey } from '@/features/integrations/payment';
 import { PayLinkButton } from '../../components/PayLinkButton';
@@ -462,7 +463,5 @@ async function Claims(find: string) {
 async function siteOrigin() {
   const configured = (process.env.NEXT_PUBLIC_APP_URL ?? '').replace(/\/+$/, '');
   if (/^https?:\/\//.test(configured)) return configured;
-  const h = await headers();
-  const host = h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost';
-  return `${h.get('x-forwarded-proto') ?? (host.startsWith('localhost') ? 'http' : 'https')}://${host}`;
+  return originFromHeaders(await headers()) ?? 'http://localhost';
 }
