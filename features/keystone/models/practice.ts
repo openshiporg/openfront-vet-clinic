@@ -5,6 +5,7 @@ import { permissions } from '../access'
 import { choice, fixedChoice, geo, lifecycle, minor, rate, readOnly, systemText, versionField } from './domainFields'
 import { governed, immutable, managed } from './listAccess'
 import { trackingFields } from './trackingFields'
+import { storeLogoFields } from './storeLogoFields'
 
 /* Practice & access (SCHEMA §1). One practice per database (G1); locations model the group inside it. */
 
@@ -33,6 +34,7 @@ export const PracticeSettings = list({
     // Agents' owner can never be the checker of what the agent proposed (separation of duties).
     strictAgentOwnerSoD: checkbox({ ...readOnly, defaultValue: true }),
     onboardingStatus: choice(['not_started', 'in_progress', 'completed', 'dismissed'], 'not_started'),
+    ...storeLogoFields,
     version: versionField(),
     ...trackingFields,
   },

@@ -2673,6 +2673,8 @@ type PracticeSettings {
   features: JSON
   strictAgentOwnerSoD: Boolean
   onboardingStatus: String
+  logoIcon: String
+  logoColor: String
   version: Int
   createdAt: DateTime
   updatedAt: DateTime
@@ -2704,6 +2706,8 @@ input PracticeSettingsWhereInput {
   writeOffRequiresApproval: BooleanFilter
   strictAgentOwnerSoD: BooleanFilter
   onboardingStatus: StringFilter
+  logoIcon: StringFilter
+  logoColor: StringFilter
   version: IntFilter
   createdAt: DateTimeFilter
   updatedAt: DateTimeFilter
@@ -2738,6 +2742,8 @@ input PracticeSettingsOrderByInput {
   writeOffRequiresApproval: OrderDirection
   strictAgentOwnerSoD: OrderDirection
   onboardingStatus: OrderDirection
+  logoIcon: OrderDirection
+  logoColor: OrderDirection
   version: OrderDirection
   createdAt: OrderDirection
   updatedAt: OrderDirection
@@ -2763,6 +2769,8 @@ input PracticeSettingsUpdateInput {
   features: JSON
   strictAgentOwnerSoD: Boolean
   onboardingStatus: String
+  logoIcon: String
+  logoColor: String
   version: Int
   createdAt: DateTime
   updatedAt: DateTime
@@ -2793,6 +2801,8 @@ input PracticeSettingsCreateInput {
   features: JSON
   strictAgentOwnerSoD: Boolean
   onboardingStatus: String
+  logoIcon: String
+  logoColor: String
   version: Int
   createdAt: DateTime
   updatedAt: DateTime

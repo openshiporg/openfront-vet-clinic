@@ -55,8 +55,7 @@
 /* ── Header ─────────────────────────────────────────────────────────── */
 .sf-top { display: flex; align-items: center; justify-content: space-between; gap: calc(24 * var(--u)); padding: calc(7 * var(--u)) calc(21 * var(--u)) 0 calc(34 * var(--u)); }
 .sf-brand { display: flex; align-items: center; min-width: 0; }
-.sf-logo { flex: none; width: calc(155 * var(--u)); height: auto; }
-.sf-logo-phone { display: none; }
+.sf-logo { flex: none; width: calc(90 * var(--u)); height: calc(90 * var(--u)); }
 .sf-brand-text { margin-left: calc(24 * var(--u)); padding-left: calc(22 * var(--u)); border-left: var(--hair) solid #dcb452; min-width: 0; }
 .sf-brand-name { display: block; font-weight: 800; font-size: calc(51 * var(--u)); line-height: calc(46 * var(--u)); letter-spacing: -0.025em; color: #094443; }
 .sf-brand-sub { display: block; font-weight: 720; font-size: calc(37 * var(--u)); line-height: calc(38 * var(--u)); color: var(--sf-teal); }
@@ -238,8 +237,7 @@ textarea.sf-input { min-height: 5em; resize: vertical; }
   .sf-main { padding-bottom: calc(40 * var(--u)); }
 
   .sf-top { gap: 0; padding: calc(21 * var(--u)) calc(13 * var(--u)) 0; }
-  .sf-logo-wide { display: none; }
-  .sf-logo-phone { display: block; width: calc(159 * var(--u)); }
+  .sf-logo { width: calc(120 * var(--u)); height: calc(120 * var(--u)); }
   .sf-brand-text { margin-left: calc(26 * var(--u)); padding-left: 0; border-left: 0; }
   .sf-brand-name, .sf-brand-sub { font-weight: 800; font-size: calc(51 * var(--u)); line-height: calc(48 * var(--u)); letter-spacing: -0.012em; color: #06403c; }
   .sf-brand-name { letter-spacing: 0.04em; }

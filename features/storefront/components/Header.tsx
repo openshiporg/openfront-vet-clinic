@@ -3,7 +3,8 @@ import { Phone } from 'lucide-react'
 import { phoneLabel } from '../lib/format'
 import { currentClient } from '../server/session'
 import { getSite, getVisitTypes } from '../server/site'
-import { BottleIcon, CalendarIcon, LogoStacked, LogoWide } from './art'
+import { BottleIcon, CalendarIcon } from './art'
+import { StoreLogoMark } from './StoreLogoMark'
 import { NavLinks } from './NavLinks'
 
 /** "Cedar Creek Animal Hospital" reads as two lines: the place, then what it is. */
@@ -22,8 +23,7 @@ export async function Header() {
     <header className="sf-wrap">
       <div className="sf-top">
         <Link href="/" className="sf-brand" aria-label={`${site.name} home`}>
-          <LogoWide className="sf-logo sf-logo-wide" />
-          <LogoStacked className="sf-logo sf-logo-phone" />
+          <StoreLogoMark className="sf-logo" />
           <span className="sf-brand-text">
             <span className="sf-brand-name">{first}</span>
             {second ? <span className="sf-brand-sub">{second}</span> : null}

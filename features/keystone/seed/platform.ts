@@ -5,6 +5,7 @@ import type { Actor } from '../lib/actor'
 import type { UnitOfWork } from '../lib/unitOfWork'
 import { rulesHash, validateLayer } from '../domain/policy'
 import { APPROVAL_POLICIES, DEA_REGISTRATIONS, LOCATIONS, PRACTICE, ROLES, STAFF } from './practice'
+import { DEFAULT_STORE_LOGO_COLOR, DEFAULT_STORE_LOGO_ICON } from '../../platform/store-settings/lib/store-logo'
 import { POLICY_PACKS } from './policies'
 
 /**
@@ -27,7 +28,7 @@ export async function seedPractice(uow: UnitOfWork, actor: Actor) {
   const created: Record<string, number> = { practice: 0, locations: 0, calendars: 0, calendarExceptions: 0, roles: 0, staff: 0, licences: 0, deaRegistrations: 0, policyPacks: 0, policyVersions: 0, policyBindings: 0, approvalPolicies: 0 }
 
   if (!(await tx.practiceSettings.findUnique({ where: { id: 1 } }))) {
-    await tx.practiceSettings.create({ data: { id: 1, ...PRACTICE, onboardingStatus: 'in_progress' } })
+    await tx.practiceSettings.create({ data: { id: 1, logoIcon: DEFAULT_STORE_LOGO_ICON, logoColor: DEFAULT_STORE_LOGO_COLOR, ...PRACTICE, onboardingStatus: 'in_progress' } })
     auditCreate(uow, actor, 'PracticeSettings', '1', 'practice.created', PRACTICE, meta)
     created.practice += 1
   }

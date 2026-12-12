@@ -63,12 +63,13 @@ export const platformNavItems: PlatformNavItem[] = [
   { title: 'Audit log', href: '/platform/audit', color: 'slate', description: 'Hash-chained audit events and chain verification.', icon: BookOpenCheck, group: 'admin' },
   { title: 'Production and pay', href: '/platform/pay', color: 'emerald', description: 'Production, commission and pay periods.', icon: Banknote, group: 'admin', list: 'pay-periods' },
   { title: 'Import', href: '/platform/imports', color: 'slate', description: 'Bring records over from Avimark or ezyVet.', icon: Upload, group: 'admin' },
+  { title: 'Store Settings', href: '/platform/store', color: 'slate', description: 'The practice logo and its colour on the client site.', icon: Settings, group: 'admin' },
   { title: 'Practice settings', href: '/platform/settings', color: 'slate', description: 'Practice, locations, calendars and controls.', icon: Settings, group: 'admin' },
 ]
 
 /** Routes that exist in this build. Others stay out of the menu until their phase ships. */
 export const SHIPPED_ROUTES = new Set<string>([
-  '/platform/today', '/platform/approvals', '/platform/schedule', '/platform/whiteboard', '/platform/waitlist', '/platform/clients',
+  '/platform/today', '/platform/store', '/platform/approvals', '/platform/schedule', '/platform/whiteboard', '/platform/waitlist', '/platform/clients',
   '/platform/patients', '/platform/calls', '/platform/messages', '/platform/records-requests', '/platform/agents', '/platform/team', '/platform/policies', '/platform/compliance', '/platform/read-audit', '/platform/audit', '/platform/settings',
   '/platform/encounters', '/platform/hospital', '/platform/laboratories', '/platform/vaccines', '/platform/imports',
   '/platform/prescriptions', '/platform/controlled', '/platform/inventory', '/platform/billing', '/platform/wellness', '/platform/boarding', '/platform/grooming', '/platform/end-of-life', '/platform/results', '/platform/pay',
