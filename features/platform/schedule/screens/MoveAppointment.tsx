@@ -26,12 +26,16 @@ export function MoveAppointment({ appointmentId, version, locationId, typeId, de
     <div className="w-full space-y-2 rounded-md border p-2 text-xs">
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-muted-foreground">Move to, from
-          <input type="date" className="h-7 rounded-md border bg-background px-2" value={from} onChange={e => setFrom(e.target.value)} />
+          <input type="date" className="h-7 rounded-md border bg-background px-2" disabled={pending} value={from} onChange={e => { setFrom(e.target.value); setSlots(null); setError(''); }} />
         </label>
         <button type="button" className={cn(pillClass, 'h-7 border px-2 text-xs')} disabled={pending} onClick={() => start(async () => {
-          setError(''); const r = await searchSlots(locationId, typeId, from); if (!r.ok) setError(r.error); else setSlots(r.slots);
+          setError(''); setSlots(null);
+          const r = await searchSlots(locationId, typeId, from).catch(() => null);
+          if (!r) setError('Could not load times. Try again.');
+          else if (!r.ok) setError(r.error);
+          else setSlots(r.slots);
         })}>Find times</button>
-        <button type="button" className="underline" onClick={() => { setOpen(false); setSlots(null); setError(''); }}>close</button>
+        <button type="button" disabled={pending} className="underline" onClick={() => { setOpen(false); setSlots(null); setError(''); }}>close</button>
       </div>
       {slots ? (slots.length ? (
         <div className="flex flex-wrap gap-1.5">
